@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package wa
 
 import (

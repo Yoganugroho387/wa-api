@@ -1,12 +1,34 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package config
 
-import "os"
+import (
+	"os"
+	"strings"
+)
+
+const (
+	// AppNameDefault adalah nama aplikasi default.
+	AppNameDefault = "WA API"
+	// AuthorDefault adalah nama pembuat default (watermark).
+	AuthorDefault = "Yoganugroho387"
+	// RepoURLDefault adalah alamat repository default.
+	RepoURLDefault = "https://github.com/Yoganugroho387/wa-api"
+	// WatermarkDefault adalah teks penutup otomatis untuk pesan WhatsApp.
+	WatermarkDefault = "Dikirim via WA API by Yoganugroho387"
+)
 
 // Config berisi konfigurasi aplikasi dari environment variable.
 type Config struct {
 	Port     string
 	DBPath   string
 	APIToken string
+
+	AppName          string // APP_NAME
+	AppAuthor        string // APP_AUTHOR
+	RepoURL          string // REPO_URL
+	MessageWatermark string // MESSAGE_WATERMARK (kosong = tanpa watermark di pesan)
 }
 
 // Load membaca konfigurasi dari environment dengan default yang aman untuk lokal.
@@ -19,9 +41,63 @@ func Load() Config {
 	if dbPath == "" {
 		dbPath = "data/wa.db"
 	}
-	return Config{
-		Port:     port,
-		DBPath:   dbPath,
-		APIToken: os.Getenv("API_TOKEN"),
+
+	appName := strings.TrimSpace(os.Getenv("APP_NAME"))
+	if appName == "" {
+		appName = AppNameDefault
 	}
+	author := strings.TrimSpace(os.Getenv("APP_AUTHOR"))
+	if author == "" {
+		author = AuthorDefault
+	}
+	repo := strings.TrimSpace(os.Getenv("REPO_URL"))
+	if repo == "" {
+		repo = RepoURLDefault
+	}
+
+	return ApplyDefaults(Config{
+		Port:             port,
+		DBPath:           dbPath,
+		APIToken:         os.Getenv("API_TOKEN"),
+		AppName:          appName,
+		AppAuthor:        author,
+		RepoURL:          repo,
+		MessageWatermark: messageWatermarkFromEnv(),
+	})
+}
+
+// messageWatermarkFromEnv membaca MESSAGE_WATERMARK.
+// Kosong / tidak diset = teks default. "off", "none", "0", atau "false" = nonaktif.
+// Nilai lain = teks watermark kustom.
+func messageWatermarkFromEnv() string {
+	raw, ok := os.LookupEnv("MESSAGE_WATERMARK")
+	if !ok || strings.TrimSpace(raw) == "" {
+		return WatermarkDefault
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "none", "0", "false", "no":
+		return ""
+	default:
+		return strings.TrimSpace(raw)
+	}
+}
+
+// ApplyDefaults mengisi field branding yang kosong dengan nilai default.
+// MessageWatermark tidak diisi otomatis di sini karena kosong berarti nonaktif.
+func ApplyDefaults(c Config) Config {
+	if strings.TrimSpace(c.AppName) == "" {
+		c.AppName = AppNameDefault
+	}
+	if strings.TrimSpace(c.AppAuthor) == "" {
+		c.AppAuthor = AuthorDefault
+	}
+	if strings.TrimSpace(c.RepoURL) == "" {
+		c.RepoURL = RepoURLDefault
+	}
+	return c
+}
+
+// Watermark mengembalikan teks branding "Nama by Pembuat".
+func (c Config) Watermark() string {
+	return c.AppName + " by " + c.AppAuthor
 }

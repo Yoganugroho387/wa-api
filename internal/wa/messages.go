@@ -1,16 +1,12 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package wa
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
-	"io"
-	"net/http"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -19,97 +15,98 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// SendText mengirim pesan teks ke nomor/JID tujuan.
-func (m *Manager) SendText(ctx context.Context, to, text string) (map[string]any, error) {
+// SendText mengirim pesan teks ke nomor/JID tujuan (termasuk JID grup ...@g.us).
+// reply opsional untuk membalas (quote) pesan tertentu.
+func (m *Manager) SendText(ctx context.Context, to, text string, reply *ReplyInfo) (map[string]any, error) {
 	if !m.client.IsConnected() {
 		return nil, ErrNotLoggedIn
 	}
 	if text == "" {
 		return nil, errors.New("pesan (message) wajib diisi")
 	}
+	text = m.applyWatermark(text)
 	jid, err := parseJID(to)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := m.client.SendMessage(ctx, jid, &waE2E.Message{
-		Conversation: proto.String(text),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("gagal mengirim pesan: %w", err)
-	}
-	return map[string]any{
-		"to":        jid.String(),
-		"id":        resp.ID,
-		"timestamp": resp.Timestamp.Format(time.RFC3339),
-	}, nil
-}
-
-// SendImage mengunduh gambar dari URL, mengunggahnya ke WhatsApp, lalu mengirimnya.
-func (m *Manager) SendImage(ctx context.Context, to, imageURL, caption string) (map[string]any, error) {
-	if !m.client.IsConnected() {
-		return nil, ErrNotLoggedIn
-	}
-	if imageURL == "" {
-		return nil, errors.New("url gambar (image_url) wajib diisi")
-	}
-	jid, err := parseJID(to)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("url gambar tidak valid: %w", err)
-	}
-	httpRes, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("gagal mengunduh gambar: %w", err)
-	}
-	defer httpRes.Body.Close()
-	if httpRes.StatusCode >= 400 {
-		return nil, fmt.Errorf("gagal mengunduh gambar: status %d", httpRes.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(httpRes.Body, 16<<20))
-	if err != nil {
-		return nil, fmt.Errorf("gagal membaca gambar: %w", err)
-	}
-
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("file bukan gambar yang didukung (jpg/png/gif/webp): %w", err)
-	}
-	mime := httpRes.Header.Get("Content-Type")
-	if mime == "" {
-		mime = http.DetectContentType(data)
-	}
-
-	uploaded, err := m.client.Upload(ctx, data, whatsmeow.MediaImage)
-	if err != nil {
-		return nil, fmt.Errorf("gagal mengunggah gambar: %w", err)
-	}
-
-	msg := &waE2E.Message{
-		ImageMessage: &waE2E.ImageMessage{
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String(mime),
-			URL:           proto.String(uploaded.URL),
-			DirectPath:    proto.String(uploaded.DirectPath),
-			MediaKey:      uploaded.MediaKey,
-			FileEncSHA256: uploaded.FileEncSHA256,
-			FileSHA256:    uploaded.FileSHA256,
-			FileLength:    proto.Uint64(uint64(len(data))),
-			Height:        proto.Uint32(uint32(cfg.Height)),
-			Width:         proto.Uint32(uint32(cfg.Width)),
-		},
+	msg := &waE2E.Message{Conversation: proto.String(text)}
+	if ci := reply.contextInfo(); ci != nil {
+		msg = &waE2E.Message{
+			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+				Text:        proto.String(text),
+				ContextInfo: ci,
+			},
+		}
 	}
 	resp, err := m.client.SendMessage(ctx, jid, msg)
 	if err != nil {
-		return nil, fmt.Errorf("gagal mengirim gambar: %w", err)
+		return nil, fmt.Errorf("gagal mengirim pesan: %w", err)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"to":        jid.String(),
 		"id":        resp.ID,
 		"timestamp": resp.Timestamp.Format(time.RFC3339),
+	}
+	if reply != nil && reply.MessageID != "" {
+		out["reply_to"] = reply.MessageID
+	}
+	return out, nil
+}
+
+// BulkItem adalah satu tujuan pada pengiriman massal.
+type BulkItem struct {
+	To      string `json:"to"`
+	Message string `json:"message"`
+}
+
+// SendBulk mengirim pesan teks ke banyak tujuan satu per satu dengan jeda.
+// Jumlah maksimal 100 tujuan per request. Kegagalan satu tujuan tidak menghentikan yang lain.
+func (m *Manager) SendBulk(ctx context.Context, items []BulkItem, delay time.Duration) (map[string]any, error) {
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	if len(items) == 0 {
+		return nil, errors.New("daftar tujuan (to) wajib diisi minimal satu")
+	}
+	if len(items) > 100 {
+		return nil, errors.New("maksimal 100 tujuan per request")
+	}
+	if delay < 0 {
+		delay = 0
+	}
+
+	results := make([]map[string]any, 0, len(items))
+	sent, failed := 0, 0
+	for i, it := range items {
+		if i > 0 && delay > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(delay):
+			}
+		}
+		itemCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		res, err := m.SendText(itemCtx, it.To, it.Message, nil)
+		cancel()
+
+		entry := map[string]any{"to": it.To}
+		if err != nil {
+			failed++
+			entry["ok"] = false
+			entry["error"] = err.Error()
+		} else {
+			sent++
+			entry["ok"] = true
+			entry["jid"] = res["to"]
+			entry["id"] = res["id"]
+		}
+		results = append(results, entry)
+	}
+	return map[string]any{
+		"total":   len(items),
+		"sent":    sent,
+		"failed":  failed,
+		"results": results,
 	}, nil
 }
 

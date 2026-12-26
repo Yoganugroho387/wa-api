@@ -9,13 +9,17 @@ Repository: https://github.com/Yoganugroho387/wa-api
 
 - Login dengan QR code (PNG atau string)
 - Login dengan pairing code 8 digit
-- Kirim pesan teks
-- Kirim gambar dari URL dengan caption
+- Kirim pesan teks (termasuk ke grup lewat JID grup)
+- Kirim gambar dari URL atau base64
+- Kirim media lengkap: gambar, video, audio, dokumen (dari URL atau base64)
+- Reply (quote) pesan lewat field `reply_to`
+- Kirim pesan massal (bulk) dengan jeda
 - Cek nomor terdaftar di WhatsApp
 - Daftar grup yang diikuti
 - Ambil foto profil dan info user
-- Buffer event terbaru (pesan masuk, QR, logout)
+- Buffer event terbaru (pesan masuk, status delivered/read, QR, logout)
 - Dokumentasi interaktif di `/docs`
+- Watermark / branding (nama & pembuat di API, docs, header response, dan footer pesan WhatsApp)
 - Autentikasi opsional dengan `API_TOKEN`
 - Sesi tersimpan di SQLite, tanpa CGO (tidak butuh GCC)
 
@@ -51,10 +55,22 @@ Format response:
 
 ### Pesan
 
+`to` bisa berupa nomor (`6281234567890`), JID user (`...@s.whatsapp.net`), atau JID grup (`...@g.us`).
+
+Field opsional untuk membalas (reply) pesan di `send/text`, `send/image`, dan `send/media`:
+
+| Field | Deskripsi |
+|-------|-----------|
+| `reply_to` | ID pesan yang dikutip (field `id` dari response kirim) |
+| `reply_text` | Teks pesan yang dikutip (opsional, untuk tampilan) |
+| `reply_participant` | JID pengirim pesan yang dikutip (wajib untuk grup) |
+
 | Method | Endpoint | Body | Deskripsi |
-|--------|----------|------|------------|
+|--------|----------|------|-----------|
 | POST | `/api/send/text` | `{"to":"6281234567890","message":"Halo"}` | Kirim pesan teks |
-| POST | `/api/send/image` | `{"to":"6281234567890","image_url":"https://.../foto.jpg","caption":"Foto"}` | Kirim gambar |
+| POST | `/api/send/image` | `{"to":"6281234567890","image_url":"https://.../foto.jpg","caption":"Foto"}` atau `image_base64` | Kirim gambar (URL atau base64) |
+| POST | `/api/send/media` | `{"to":"6281234567890","type":"document","url":"https://.../laporan.pdf","filename":"laporan.pdf","caption":"Laporan"}` | Kirim media: `type` = `image` / `video` / `audio` / `document`, sumber `url` atau `base64` |
+| POST | `/api/send/bulk` | `{"to":["62812...","62813..."],"message":"Halo","delay_ms":1500}` | Kirim teks massal, maks 100 tujuan, jeda default 1500 ms. Bisa juga `{"items":[{"to":"...","message":"..."}]}` |
 | POST | `/api/check` | `{"phones":["6281234567890"]}` | Cek nomor di WhatsApp |
 
 ### Kontak dan Grup
@@ -69,7 +85,7 @@ Format response:
 
 | Method | Endpoint | Deskripsi |
 |--------|----------|------------|
-| GET | `/api/events` | Event terbaru, maksimal 200 item |
+| GET | `/api/events` | Event terbaru, maksimal 200 item (termasuk `receipt` untuk status delivered/read) |
 
 ## Konfigurasi
 
@@ -78,8 +94,28 @@ Format response:
 | `PORT` | `8080` | Port HTTP server |
 | `DB_PATH` | `data/wa.db` | Lokasi database SQLite |
 | `API_TOKEN` | kosong | Jika diisi, endpoint wajib header `X-API-Key` atau `Authorization: Bearer` |
+| `APP_NAME` | `WA API` | Nama aplikasi untuk branding |
+| `APP_AUTHOR` | `Yoganugroho387` | Nama pembuat untuk watermark |
+| `REPO_URL` | `https://github.com/Yoganugroho387/wa-api` | Link repository di `/` dan `/docs` |
+| `MESSAGE_WATERMARK` | `Dikirim via WA API by Yoganugroho387` | Watermark di akhir pesan WhatsApp. Isi `off`/`none`/`0`/`false` untuk mematikan, atau teks lain untuk kustom |
 
 Contoh ada di `.env.example`.
+
+## Watermark / Branding
+
+- Response `GET /` menyertakan `author`, `watermark` (`<APP_NAME> by <APP_AUTHOR>`), dan `repo`.
+- Setiap response HTTP punya header `X-Powered-By: WA API by Yoganugroho387`.
+- Halaman `/docs` menampilkan watermark dan link repo di header dan footer.
+- Setiap file kode Go punya komentar header pembuat.
+- Setiap pesan WhatsApp yang dikirim via `/api/send/text`, `/api/send/image`, `/api/send/media` (caption), dan `/api/send/bulk` otomatis ditambah footer `MESSAGE_WATERMARK`:
+
+  ```
+  Halo dari WA API
+
+  Dikirim via WA API by Yoganugroho387
+  ```
+
+  Matikan dengan `MESSAGE_WATERMARK=off`, atau ganti teksnya lewat env.
 
 ## Menjalankan
 
@@ -136,6 +172,38 @@ curl -X POST http://localhost:8080/api/send/text \
   -d '{"to":"6281234567890","message":"Halo dari WA API"}'
 ```
 
+Kirim teks ke grup:
+
+```bash
+curl -X POST http://localhost:8080/api/send/text \
+  -H "Content-Type: application/json" \
+  -d '{"to":"120363012345678901@g.us","message":"Halo grup"}'
+```
+
+Reply pesan:
+
+```bash
+curl -X POST http://localhost:8080/api/send/text \
+  -H "Content-Type: application/json" \
+  -d '{"to":"6281234567890","message":"Siap","reply_to":"3EB0940AF6694E43A1F0BB","reply_text":"Halo dari WA API"}'
+```
+
+Kirim media (dokumen):
+
+```bash
+curl -X POST http://localhost:8080/api/send/media \
+  -H "Content-Type: application/json" \
+  -d '{"to":"6281234567890","type":"document","url":"https://example.com/laporan.pdf","filename":"laporan.pdf","caption":"Laporan bulanan"}'
+```
+
+Kirim massal:
+
+```bash
+curl -X POST http://localhost:8080/api/send/bulk \
+  -H "Content-Type: application/json" \
+  -d '{"to":["6281234567890","6289876543210"],"message":"Halo semua","delay_ms":1500}'
+```
+
 Cek nomor:
 
 ```bash
@@ -155,14 +223,19 @@ wa-api/
   .gitignore
   internal/
     config/
-      config.go            konfigurasi env
+      config.go            konfigurasi env + branding default
+      config_test.go
     wa/
-      manager.go           koneksi whatsmeow, state, event handler
+      manager.go           koneksi whatsmeow, state, event handler (+ receipt)
       qr.go                QR login, pairing code, logout, parse JID
-      messages.go          kirim pesan, cek nomor, grup, profil
+      messages.go          kirim teks, bulk, cek nomor, grup, profil
+      media.go             kirim gambar/video/audio/dokumen (URL/base64)
+      reply.go             context info untuk reply pesan
       events.go            buffer event terbaru
       events_test.go
       manager_test.go
+      media_test.go
+      watermark_test.go
     server/
       server.go            setup HTTP server dan helper response
       middleware.go        CORS, auth, logging

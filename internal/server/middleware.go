@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package server
 
 import (
@@ -6,6 +9,14 @@ import (
 	"strings"
 	"time"
 )
+
+// brandingMiddleware menambahkan header watermark aplikasi di setiap response.
+func (s *Server) brandingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Powered-By", s.cfg.Watermark())
+		next.ServeHTTP(w, r)
+	})
+}
 
 // corsMiddleware menambahkan header CORS agar bisa dipanggil dari frontend/Postman.
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {

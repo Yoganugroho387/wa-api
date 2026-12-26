@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package server
 
 import (
@@ -28,13 +31,14 @@ func LoadConfig() config.Config {
 
 // New membuat Server dengan route terdaftar.
 func New(mgr *wa.Manager, cfg config.Config) *Server {
+	cfg = config.ApplyDefaults(cfg)
 	s := &Server{mgr: mgr, cfg: cfg}
 	mux := http.NewServeMux()
 	s.routes(mux)
 
 	s.httpServer = &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           s.loggingMiddleware(s.authMiddleware(s.corsMiddleware(mux))),
+		Handler:           s.loggingMiddleware(s.brandingMiddleware(s.authMiddleware(s.corsMiddleware(mux)))),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	return s

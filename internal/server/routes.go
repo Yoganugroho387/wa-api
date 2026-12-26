@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package server
 
 import (
@@ -34,6 +37,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	// ---- Pesan ----
 	mux.HandleFunc("POST /api/send/text", s.handleSendText)
 	mux.HandleFunc("POST /api/send/image", s.handleSendImage)
+	mux.HandleFunc("POST /api/send/media", s.handleSendMedia)
+	mux.HandleFunc("POST /api/send/bulk", s.handleSendBulk)
 	mux.HandleFunc("POST /api/check", s.handleCheckNumbers)
 
 	// ---- Kontak & Grup ----
@@ -47,9 +52,12 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]any{
-		"name":    "WA API (whatsmeow)",
-		"version": "1.0.0",
-		"docs":    "/docs",
+		"name":      s.cfg.AppName + " (whatsmeow)",
+		"author":    s.cfg.AppAuthor,
+		"watermark": s.cfg.Watermark(),
+		"repo":      s.cfg.RepoURL,
+		"version":   "1.0.0",
+		"docs":      "/docs",
 	})
 }
 
@@ -62,7 +70,13 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(docsHTML))
+	html := strings.NewReplacer(
+		"{{APP_NAME}}", s.cfg.AppName,
+		"{{APP_AUTHOR}}", s.cfg.AppAuthor,
+		"{{WATERMARK}}", s.cfg.Watermark(),
+		"{{REPO_URL}}", s.cfg.RepoURL,
+	).Replace(docsHTML)
+	_, _ = w.Write([]byte(html))
 }
 
 // ---- Sesi ----
@@ -148,10 +162,26 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 // ---- Pesan ----
 
+// replyInfo membangun ReplyInfo dari field request, atau nil bila reply_to kosong.
+func replyInfo(id, text, participant string) *wa.ReplyInfo {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil
+	}
+	return &wa.ReplyInfo{
+		MessageID:   id,
+		Text:        text,
+		Participant: strings.TrimSpace(participant),
+	}
+}
+
 func (s *Server) handleSendText(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		To      string `json:"to"`
-		Message string `json:"message"`
+		To               string `json:"to"`
+		Message          string `json:"message"`
+		ReplyTo          string `json:"reply_to"`
+		ReplyText        string `json:"reply_text"`
+		ReplyParticipant string `json:"reply_participant"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
@@ -159,7 +189,7 @@ func (s *Server) handleSendText(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SendText(ctx, req.To, req.Message)
+	res, err := s.mgr.SendText(ctx, req.To, req.Message, replyInfo(req.ReplyTo, req.ReplyText, req.ReplyParticipant))
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -169,17 +199,94 @@ func (s *Server) handleSendText(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSendImage(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		To       string `json:"to"`
-		ImageURL string `json:"image_url"`
-		Caption  string `json:"caption"`
+		To               string `json:"to"`
+		ImageURL         string `json:"image_url"`
+		ImageBase64      string `json:"image_base64"`
+		Caption          string `json:"caption"`
+		ReplyTo          string `json:"reply_to"`
+		ReplyText        string `json:"reply_text"`
+		ReplyParticipant string `json:"reply_participant"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	res, err := s.mgr.SendImage(ctx, req.To, req.ImageURL, req.Caption)
+	res, err := s.mgr.SendImage(ctx, req.To, req.ImageURL, req.ImageBase64, req.Caption, replyInfo(req.ReplyTo, req.ReplyText, req.ReplyParticipant))
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+func (s *Server) handleSendMedia(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To               string `json:"to"`
+		Type             string `json:"type"`
+		URL              string `json:"url"`
+		Base64           string `json:"base64"`
+		Caption          string `json:"caption"`
+		Filename         string `json:"filename"`
+		MimeType         string `json:"mime_type"`
+		ReplyTo          string `json:"reply_to"`
+		ReplyText        string `json:"reply_text"`
+		ReplyParticipant string `json:"reply_participant"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	res, err := s.mgr.SendMedia(ctx, wa.MediaInput{
+		To:       req.To,
+		Type:     req.Type,
+		URL:      req.URL,
+		Base64:   req.Base64,
+		Caption:  req.Caption,
+		Filename: req.Filename,
+		MimeType: req.MimeType,
+		Reply:    replyInfo(req.ReplyTo, req.ReplyText, req.ReplyParticipant),
+	})
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+func (s *Server) handleSendBulk(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To      []string      `json:"to"`
+		Message string        `json:"message"`
+		Items   []wa.BulkItem `json:"items"`
+		DelayMS int           `json:"delay_ms"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	items := req.Items
+	if len(items) == 0 {
+		for _, to := range req.To {
+			items = append(items, wa.BulkItem{To: to, Message: req.Message})
+		}
+	}
+	if len(items) == 0 {
+		fail(w, http.StatusBadRequest, "to (array) atau items wajib diisi")
+		return
+	}
+	if len(items) > 100 {
+		fail(w, http.StatusBadRequest, "maksimal 100 tujuan per request")
+		return
+	}
+	delay := time.Duration(req.DelayMS) * time.Millisecond
+	if req.DelayMS <= 0 {
+		delay = 1500 * time.Millisecond
+	}
+	res, err := s.mgr.SendBulk(r.Context(), items, delay)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return

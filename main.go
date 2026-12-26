@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package main
 
 import (
@@ -17,6 +20,7 @@ func main() {
 		log.Fatalf("gagal inisialisasi WhatsApp manager: %v", err)
 	}
 	defer mgr.Close()
+	mgr.SetWatermark(cfg.MessageWatermark)
 
 	if err := mgr.Start(); err != nil {
 		log.Printf("peringatan: gagal connect otomatis: %v", err)

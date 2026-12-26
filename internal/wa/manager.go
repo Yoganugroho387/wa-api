@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package wa
 
 import (
@@ -7,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,7 +42,31 @@ type Manager struct {
 	startedAt time.Time
 	lastEvent time.Time
 
-	events *EventBuffer
+	watermark string // teks penutup otomatis di setiap pesan terkirim (kosong = nonaktif)
+	events    *EventBuffer
+}
+
+// SetWatermark mengatur teks penutup otomatis untuk setiap pesan terkirim.
+// String kosong berarti watermark dimatikan.
+func (m *Manager) SetWatermark(text string) {
+	m.mu.Lock()
+	m.watermark = strings.TrimSpace(text)
+	m.mu.Unlock()
+}
+
+// applyWatermark menambahkan teks watermark di akhir pesan bila diaktifkan.
+func (m *Manager) applyWatermark(text string) string {
+	m.mu.RLock()
+	wm := m.watermark
+	m.mu.RUnlock()
+	if wm == "" {
+		return text
+	}
+	text = strings.TrimRight(text, " \t\r\n")
+	if text == "" {
+		return wm
+	}
+	return text + "\n\n" + wm
 }
 
 // NewManager membuka database SQLite dan menyiapkan client whatsmeow.
@@ -109,8 +137,40 @@ func (m *Manager) attachHandlers() {
 			m.events.Add("logged_out", "WhatsApp logout: "+v.Reason.String())
 		case *events.Message:
 			m.onMessage(v)
+		case *events.Receipt:
+			m.onReceipt(v)
 		}
 	})
+}
+
+// onReceipt mencatat status pengiriman pesan (delivered / read / played) ke buffer event.
+func (m *Manager) onReceipt(v *events.Receipt) {
+	label := "delivered"
+	switch v.Type {
+	case types.ReceiptTypeDelivered:
+		label = "delivered"
+	case types.ReceiptTypeSender:
+		label = "sender"
+	case types.ReceiptTypeRead:
+		label = "read"
+	case types.ReceiptTypeReadSelf:
+		label = "read-self"
+	case types.ReceiptTypePlayed:
+		label = "played"
+	default:
+		if v.Type != "" {
+			label = string(v.Type)
+		}
+	}
+	ids := make([]string, 0, len(v.MessageIDs))
+	for _, id := range v.MessageIDs {
+		ids = append(ids, string(id))
+	}
+	who := v.Chat.String()
+	if v.IsGroup && !v.Sender.IsEmpty() {
+		who = v.Sender.String() + " @ " + v.Chat.String()
+	}
+	m.events.Add("receipt", fmt.Sprintf("%s: %s (%s)", who, strings.Join(ids, ", "), label))
 }
 
 func (m *Manager) onMessage(v *events.Message) {

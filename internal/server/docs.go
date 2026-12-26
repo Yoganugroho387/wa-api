@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package server
 
 // docsHTML adalah halaman dokumentasi interaktif (seperti Postman mini, tanpa dependency eksternal).
@@ -50,12 +53,14 @@ const docsHTML = `<!DOCTYPE html>
   .res-head.bad { color: #ef4444; }
   #qrImg { display: none; background: #fff; padding: 10px; border-radius: 10px; width: 256px; height: 256px; margin-top: 12px; }
   a.link { color: #38bdf8; }
+  footer { max-width: 1040px; margin: 0 auto; padding: 18px 32px 40px; color: #94a3b8; font-size: 12px; border-top: 1px solid #1e293b; }
 </style>
 </head>
 <body>
 <header>
-  <h1>WA API <span class="sub">(whatsmeow)</span></h1>
+  <h1>{{APP_NAME}} <span class="sub">(whatsmeow)</span></h1>
   <div class="sub">Base URL: <code id="baseUrl"></code> &mdash; Format response: <code>{"status": true, "data": ...}</code> / <code>{"status": false, "error": "..."}</code></div>
+  <div class="sub" id="watermark" style="margin-top:6px">{{WATERMARK}} &mdash; <a class="link" href="{{REPO_URL}}" target="_blank" rel="noopener">{{REPO_URL}}</a></div>
 </header>
 <main>
 
@@ -200,7 +205,7 @@ const docsHTML = `<!DOCTYPE html>
   <h3 style="font-size:14px;color:#cbd5e1;margin:18px 0 0">Pesan</h3>
   <div class="ep" data-method="POST" data-path="/api/send/text">
     <div class="ep-head"><span class="method post">POST</span><code class="path">/api/send/text</code></div>
-    <p class="desc">Kirim pesan teks ke nomor atau JID.</p>
+    <p class="desc">Kirim pesan teks ke nomor, JID user, atau JID grup (<code>...@g.us</code>). Field opsional reply: <code>reply_to</code> (ID pesan), <code>reply_text</code>, <code>reply_participant</code>.</p>
     <details class="try"><summary>Coba</summary>
       <label class="lbl">Body JSON</label>
       <textarea class="body" rows="3">{"to": "6281234567890", "message": "Halo dari WA API"}</textarea>
@@ -210,10 +215,30 @@ const docsHTML = `<!DOCTYPE html>
   </div>
   <div class="ep" data-method="POST" data-path="/api/send/image">
     <div class="ep-head"><span class="method post">POST</span><code class="path">/api/send/image</code></div>
-    <p class="desc">Kirim gambar dari URL dengan caption opsional.</p>
+    <p class="desc">Kirim gambar dari URL (<code>image_url</code>) atau base64 (<code>image_base64</code>, boleh data URL <code>data:image/png;base64,...</code>) dengan caption opsional. Field reply opsional sama seperti send/text.</p>
     <details class="try"><summary>Coba</summary>
       <label class="lbl">Body JSON</label>
       <textarea class="body" rows="3">{"to": "6281234567890", "image_url": "https://example.com/foto.jpg", "caption": "Foto"}</textarea>
+      <button class="btn primary" onclick="runEndpoint(this)">Kirim</button>
+      <div class="result"></div>
+    </details>
+  </div>
+  <div class="ep" data-method="POST" data-path="/api/send/media">
+    <div class="ep-head"><span class="method post">POST</span><code class="path">/api/send/media</code></div>
+    <p class="desc">Kirim media apa saja: <code>type</code> = image / video / audio / document. Sumber: <code>url</code> atau <code>base64</code> (pilih salah satu). Opsional: <code>caption</code>, <code>filename</code>, <code>mime_type</code>, dan field reply.</p>
+    <details class="try"><summary>Coba</summary>
+      <label class="lbl">Body JSON</label>
+      <textarea class="body" rows="4">{"to": "6281234567890", "type": "document", "url": "https://example.com/laporan.pdf", "filename": "laporan.pdf", "caption": "Laporan bulanan"}</textarea>
+      <button class="btn primary" onclick="runEndpoint(this)">Kirim</button>
+      <div class="result"></div>
+    </details>
+  </div>
+  <div class="ep" data-method="POST" data-path="/api/send/bulk">
+    <div class="ep-head"><span class="method post">POST</span><code class="path">/api/send/bulk</code></div>
+    <p class="desc">Kirim pesan teks ke banyak tujuan (maks 100) dengan jeda agar tidak diblokir. Format 1: <code>{"to": ["62812...","62813..."], "message": "..."}</code>. Format 2: <code>{"items": [{"to":"62812...","message":"A"},{"to":"62813...","message":"B"}]}</code>. Opsional <code>delay_ms</code> (default 1500).</p>
+    <details class="try"><summary>Coba</summary>
+      <label class="lbl">Body JSON</label>
+      <textarea class="body" rows="3">{"to": ["6281234567890", "6289876543210"], "message": "Halo semua", "delay_ms": 1500}</textarea>
       <button class="btn primary" onclick="runEndpoint(this)">Kirim</button>
       <div class="result"></div>
     </details>
@@ -262,7 +287,7 @@ const docsHTML = `<!DOCTYPE html>
   <h3 style="font-size:14px;color:#cbd5e1;margin:18px 0 0">Event</h3>
   <div class="ep" data-method="GET" data-path="/api/events">
     <div class="ep-head"><span class="method get">GET</span><code class="path">/api/events</code></div>
-    <p class="desc">Buffer event terbaru (message, qr, logout, dll), maks 200 item.</p>
+    <p class="desc">Buffer event terbaru (message, receipt/delivered/read, qr, logout, dll), maks 200 item.</p>
     <details class="try"><summary>Coba</summary>
       <button class="btn primary" onclick="runEndpoint(this)">Kirim</button>
       <div class="result"></div>
@@ -282,6 +307,11 @@ Authorization: Bearer rahasia-token-anda</pre>
 </section>
 
 </main>
+
+<footer>
+  <div>{{WATERMARK}} &mdash; dibuat oleh {{APP_AUTHOR}} dengan Go + whatsmeow &mdash; <a class="link" href="{{REPO_URL}}" target="_blank" rel="noopener">{{REPO_URL}}</a></div>
+</footer>
+
 <script>
 var base = window.location.origin;
 document.getElementById('baseUrl').textContent = base;

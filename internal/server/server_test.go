@@ -1,3 +1,6 @@
+// WA API - HTTP API WhatsApp berbasis whatsmeow.
+// Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+
 package server
 
 import (
@@ -188,5 +191,123 @@ func TestGroupsRequiresLogin(t *testing.T) {
 	rec := doRequest(srv.Handler(), http.MethodGet, "/api/groups", "", nil)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("GET /api/groups without login = %d, want 409", rec.Code)
+	}
+}
+
+func TestSendMediaRequiresLogin(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	rec := doRequest(srv.Handler(), http.MethodPost, "/api/send/media",
+		`{"to":"6281234567890","type":"document","url":"https://example.com/a.pdf"}`, map[string]string{"Content-Type": "application/json"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST /api/send/media without login = %d, want 409", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "belum login") {
+		t.Fatalf("expected not logged in error, got %s", rec.Body.String())
+	}
+}
+
+func TestSendImageAcceptsBase64Field(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	rec := doRequest(srv.Handler(), http.MethodPost, "/api/send/image",
+		`{"to":"6281234567890","image_base64":"aGVsbG8=","caption":"tes","reply_to":"ABC"}`, map[string]string{"Content-Type": "application/json"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST /api/send/image with base64 without login = %d, want 409", rec.Code)
+	}
+}
+
+func TestSendTextWithReplyField(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	rec := doRequest(srv.Handler(), http.MethodPost, "/api/send/text",
+		`{"to":"6281234567890","message":"balas","reply_to":"ABC123","reply_text":"halo"}`, map[string]string{"Content-Type": "application/json"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST /api/send/text with reply_to without login = %d, want 409", rec.Code)
+	}
+}
+
+func TestSendBulkValidation(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	h := srv.Handler()
+
+	rec := doRequest(h, http.MethodPost, "/api/send/bulk", `{"to":[],"message":"halo"}`, map[string]string{"Content-Type": "application/json"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /api/send/bulk empty to = %d, want 400", rec.Code)
+	}
+
+	rec = doRequest(h, http.MethodPost, "/api/send/bulk", `{"to":["6281234567890"],"message":"halo"}`, map[string]string{"Content-Type": "application/json"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST /api/send/bulk without login = %d, want 409", rec.Code)
+	}
+
+	tooMany := `{"message":"halo","items":[` + strings.Repeat(`{"to":"6281"},`, 101) + `{"to":"6281"}]}`
+	rec = doRequest(h, http.MethodPost, "/api/send/bulk", tooMany, map[string]string{"Content-Type": "application/json"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /api/send/bulk >100 items = %d, want 400", rec.Code)
+	}
+}
+
+func TestDocsListsNewMediaEndpoints(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	rec := doRequest(srv.Handler(), http.MethodGet, "/docs", "", nil)
+	body := rec.Body.String()
+	for _, want := range []string{"/api/send/media", "/api/send/bulk", "image_base64", "reply_to"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("/docs missing %q", want)
+		}
+	}
+}
+
+func TestBrandingRootHeaderAndDocs(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	h := srv.Handler()
+
+	rec := doRequest(h, http.MethodGet, "/", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / = %d, want 200", rec.Code)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &root); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	data, _ := root["data"].(map[string]any)
+	if data["author"] != "Yoganugroho387" {
+		t.Fatalf("author = %v, want Yoganugroho387", data["author"])
+	}
+	if data["watermark"] != "WA API by Yoganugroho387" {
+		t.Fatalf("watermark = %v", data["watermark"])
+	}
+	if data["repo"] != "https://github.com/Yoganugroho387/wa-api" {
+		t.Fatalf("repo = %v", data["repo"])
+	}
+	if got := rec.Header().Get("X-Powered-By"); got != "WA API by Yoganugroho387" {
+		t.Fatalf("X-Powered-By = %q", got)
+	}
+
+	rec = doRequest(h, http.MethodGet, "/docs", "", nil)
+	body := rec.Body.String()
+	for _, want := range []string{"WA API by Yoganugroho387", "dibuat oleh Yoganugroho387", "https://github.com/Yoganugroho387/wa-api"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("/docs missing branding %q", want)
+		}
+	}
+	if strings.Contains(body, "{{") {
+		t.Fatalf("/docs masih mengandung placeholder yang belum diganti")
+	}
+}
+
+func TestBrandingHeaderOnProtectedEndpoint(t *testing.T) {
+	srv, cleanup := newTestServer(t, "rahasia123")
+	defer cleanup()
+	rec := doRequest(srv.Handler(), http.MethodGet, "/api/status", "", nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+	if got := rec.Header().Get("X-Powered-By"); got != "WA API by Yoganugroho387" {
+		t.Fatalf("X-Powered-By on 401 = %q", got)
 	}
 }
