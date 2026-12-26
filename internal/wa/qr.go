@@ -53,22 +53,31 @@ func (m *Manager) QRLogin() (<-chan whatsmeow.QRChannelItem, error) {
 		cancel()
 		return nil, fmt.Errorf("gagal membuat QR channel: %w", err)
 	}
-	activeQR = &QRSession{cancel: cancel, ch: ch}
+	// Koneksi ke WhatsApp harus dimulai setelah channel dibuat,
+	// kalau tidak, whatsmeow tidak pernah mengirim event QR.
+	if err := m.client.Connect(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("gagal connect: %w", err)
+	}
+	sess := &QRSession{cancel: cancel, ch: ch}
+	activeQR = sess
 
 	m.setState("qr", "")
-	go m.consumeQR(ctx, ch)
+	go m.consumeQR(ctx, sess)
 	return ch, nil
 }
 
 // consumeQR membaca channel QR dari whatsmeow, menyimpan QR terbaru + PNG, lalu mengklaim state.
-func (m *Manager) consumeQR(ctx context.Context, ch <-chan whatsmeow.QRChannelItem) {
+func (m *Manager) consumeQR(ctx context.Context, sess *QRSession) {
 	defer func() {
 		qrMu.Lock()
-		activeQR = nil
+		if activeQR == sess {
+			activeQR = nil
+		}
 		qrMu.Unlock()
 	}()
 
-	for item := range ch {
+	for item := range sess.ch {
 		switch item.Event {
 		case whatsmeow.QRChannelEventCode:
 			m.mu.Lock()

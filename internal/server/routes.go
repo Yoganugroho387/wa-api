@@ -85,16 +85,10 @@ func (s *Server) handleDisconnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleQRLogin(w http.ResponseWriter, r *http.Request) {
-	ch, err := s.mgr.QRLogin()
-	if err != nil {
+	if _, err := s.mgr.QRLogin(); err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
 	}
-	go func() {
-		for range ch {
-			// channel di-drain oleh Manager.consumeQR
-		}
-	}()
 	ok(w, map[string]any{
 		"message": "QR login dimulai, ambil QR lewat GET /api/qr atau gambar di GET /api/qr.png",
 	})
