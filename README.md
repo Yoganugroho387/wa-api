@@ -169,7 +169,6 @@ wa-api/
       routes.go            semua route endpoint
       docs.go              halaman /docs
       server_test.go
-  data/                    database sesi (tidak di-commit)
 ```
 
 ## Test
@@ -180,7 +179,5 @@ go test ./...
 
 ## Keamanan
 
-- Jangan commit folder `data/` atau file `.db`, karena berisi kunci sesi WhatsApp.
-  `.gitignore` sudah mengecualikannya.
 - Isi `API_TOKEN` jika API diakses dari luar localhost.
 - whatsmeow bukan library resmi WhatsApp, gunakan dengan bijak.
