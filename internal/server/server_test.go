@@ -59,7 +59,7 @@ func TestHealthAndRoot(t *testing.T) {
 	}
 
 	rec = doRequest(h, http.MethodGet, "/docs", "", nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/api/send/text") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "SwaggerUIBundle") {
 		t.Fatalf("GET /docs failed: code=%d", rec.Code)
 	}
 }
@@ -119,6 +119,12 @@ func TestAuthMiddleware(t *testing.T) {
 	}
 	if rec := doRequest(h, http.MethodGet, "/docs", "", nil); rec.Code != http.StatusOK {
 		t.Fatalf("/docs should be public, got %d", rec.Code)
+	}
+	if rec := doRequest(h, http.MethodGet, "/openapi.json", "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("/openapi.json should be public, got %d", rec.Code)
+	}
+	if rec := doRequest(h, http.MethodGet, "/swagger-ui/swagger-ui.css", "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("/swagger-ui/swagger-ui.css should be public, got %d", rec.Code)
 	}
 
 	// Protected without token
@@ -249,14 +255,104 @@ func TestSendBulkValidation(t *testing.T) {
 	}
 }
 
-func TestDocsListsNewMediaEndpoints(t *testing.T) {
+func TestDocsUsesSwaggerUI(t *testing.T) {
 	srv, cleanup := newTestServer(t, "")
 	defer cleanup()
-	rec := doRequest(srv.Handler(), http.MethodGet, "/docs", "", nil)
+	h := srv.Handler()
+
+	rec := doRequest(h, http.MethodGet, "/docs", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /docs = %d, want 200", rec.Code)
+	}
 	body := rec.Body.String()
-	for _, want := range []string{"/api/send/media", "/api/send/bulk", "image_base64", "reply_to"} {
+	for _, want := range []string{"SwaggerUIBundle", "/swagger-ui/swagger-ui.css", "/swagger-ui/swagger-ui-bundle.js", "/openapi.json"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("/docs missing %q", want)
+			t.Fatalf("/docs tidak memuat %q", want)
+		}
+	}
+
+	for file, ct := range map[string]string{
+		"swagger-ui.css":                  "text/css",
+		"swagger-ui-bundle.js":            "javascript",
+		"swagger-ui-standalone-preset.js": "javascript",
+	} {
+		rec := doRequest(h, http.MethodGet, "/swagger-ui/"+file, "", nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /swagger-ui/%s = %d, want 200", file, rec.Code)
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), ct) {
+			t.Fatalf("Content-Type %s = %q, want mengandung %q", file, rec.Header().Get("Content-Type"), ct)
+		}
+		if rec.Body.Len() == 0 {
+			t.Fatalf("aset %s kosong", file)
+		}
+	}
+
+	if rec := doRequest(h, http.MethodGet, "/swagger-ui/tidak-ada.js", "", nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("aset tidak dikenal = %d, want 404", rec.Code)
+	}
+	// Path traversal ditolak: ServeMux membersihkan path (307) atau handler menolak (404).
+	if rec := doRequest(h, http.MethodGet, "/swagger-ui/..%2Fdocs.go", "", nil); rec.Code == http.StatusOK {
+		t.Fatalf("path traversal aset tidak boleh 200, got %d", rec.Code)
+	}
+}
+
+func TestOpenAPISpec(t *testing.T) {
+	srv, cleanup := newTestServer(t, "")
+	defer cleanup()
+	rec := doRequest(srv.Handler(), http.MethodGet, "/openapi.json", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /openapi.json = %d, want 200", rec.Code)
+	}
+	var spec struct {
+		OpenAPI string `json:"openapi"`
+		Info    struct {
+			Title       string `json:"title"`
+			Description string `json:"description"`
+		} `json:"info"`
+		Paths map[string]map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &spec); err != nil {
+		t.Fatalf("spec bukan JSON valid: %v", err)
+	}
+	if !strings.HasPrefix(spec.OpenAPI, "3.0") {
+		t.Fatalf("openapi = %q, want 3.0.x", spec.OpenAPI)
+	}
+	if !strings.Contains(spec.Info.Title, "WA API") {
+		t.Fatalf("title = %q", spec.Info.Title)
+	}
+	if !strings.Contains(spec.Info.Description, "WA API by Yoganugroho387") {
+		t.Fatalf("description watermark hilang: %q", spec.Info.Description)
+	}
+	wantPaths := []string{
+		"/", "/health", "/docs", "/openapi.json",
+		"/api/status", "/api/connect", "/api/disconnect", "/api/login/qr", "/api/qr", "/api/qr.png", "/api/login/pair", "/api/logout",
+		"/api/send/text", "/api/send/image", "/api/send/media", "/api/send/bulk", "/api/check",
+		"/api/groups", "/api/profile-picture", "/api/user-info", "/api/events",
+	}
+	for _, p := range wantPaths {
+		if len(spec.Paths[p]) == 0 {
+			t.Fatalf("spec tidak memuat path %q", p)
+		}
+	}
+	for _, p := range []string{"/api/send/media", "/api/send/bulk", "/api/send/image", "/api/send/text"} {
+		if _, ok := spec.Paths[p]["post"]; !ok {
+			t.Fatalf("spec tidak memuat POST %q", p)
+		}
+	}
+	for _, field := range []string{"image_base64", "reply_to", "reply_participant", "base64", "mime_type", "delay_ms"} {
+		if !strings.Contains(rec.Body.String(), `"`+field+`"`) {
+			t.Fatalf("spec tidak memuat field %q", field)
+		}
+	}
+	// Endpoint publik harus tanpa security.
+	for _, p := range []string{"/", "/health", "/docs", "/openapi.json"} {
+		sec, ok := spec.Paths[p]["get"]["security"]
+		if !ok {
+			t.Fatalf("path publik %q tidak punya security: []", p)
+		}
+		if arr, ok := sec.([]any); !ok || len(arr) != 0 {
+			t.Fatalf("security path publik %q = %v, want []", p, sec)
 		}
 	}
 }

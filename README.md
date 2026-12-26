@@ -18,7 +18,7 @@ Repository: https://github.com/Yoganugroho387/wa-api
 - Daftar grup yang diikuti
 - Ambil foto profil dan info user
 - Buffer event terbaru (pesan masuk, status delivered/read, QR, logout)
-- Dokumentasi interaktif di `/docs`
+- Dokumentasi interaktif dengan Swagger UI di `/docs` (spec OpenAPI di `/openapi.json`, aset di-embed jadi tidak butuh internet)
 - Watermark / branding (nama & pembuat di API, docs, header response, dan footer pesan WhatsApp)
 - Autentikasi opsional dengan `API_TOKEN`
 - Sesi tersimpan di SQLite, tanpa CGO (tidak butuh GCC)
@@ -38,7 +38,8 @@ Format response:
 |--------|----------|------------|
 | GET | `/` | Info aplikasi |
 | GET | `/health` | Cek server hidup |
-| GET | `/docs` | Dokumentasi interaktif |
+| GET | `/docs` | Dokumentasi Swagger UI |
+| GET | `/openapi.json` | Spesifikasi OpenAPI 3.0 (JSON) |
 
 ### Sesi dan Login
 
@@ -105,7 +106,7 @@ Contoh ada di `.env.example`.
 
 - Response `GET /` menyertakan `author`, `watermark` (`<APP_NAME> by <APP_AUTHOR>`), dan `repo`.
 - Setiap response HTTP punya header `X-Powered-By: WA API by Yoganugroho387`.
-- Halaman `/docs` menampilkan watermark dan link repo di header dan footer.
+- Halaman `/docs` memakai Swagger UI (menampilkan watermark dan link repo di header dan footer); klik **Authorize** untuk mengisi API token lalu **Try it out** untuk mencoba endpoint. Spec tersedia di `/openapi.json`.
 - Setiap file kode Go punya komentar header pembuat.
 - Setiap pesan WhatsApp yang dikirim via `/api/send/text`, `/api/send/image`, `/api/send/media` (caption), dan `/api/send/bulk` otomatis ditambah footer `MESSAGE_WATERMARK`:
 
@@ -239,8 +240,10 @@ wa-api/
     server/
       server.go            setup HTTP server dan helper response
       middleware.go        CORS, auth, logging
-      routes.go            semua route endpoint
-      docs.go              halaman /docs
+      routes.go            semua route endpoint, Swagger UI, spec OpenAPI
+      docs.go              halaman /docs (Swagger UI) + embed aset
+      openapi.go           spesifikasi OpenAPI 3.0 (/openapi.json)
+      swaggerui/           aset Swagger UI 5.36.0 (swagger-ui-dist, Apache-2.0)
       server_test.go
 ```
 

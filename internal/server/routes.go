@@ -23,6 +23,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /docs", s.handleDocs)
+	mux.HandleFunc("GET /docs/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/docs", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
+	mux.HandleFunc("GET /swagger-ui/{file}", s.handleSwaggerAsset)
 
 	// ---- Sesi / Login ----
 	mux.HandleFunc("GET /api/status", s.handleStatus)
@@ -77,6 +82,39 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 		"{{REPO_URL}}", s.cfg.RepoURL,
 	).Replace(docsHTML)
 	_, _ = w.Write([]byte(html))
+}
+
+// handleOpenAPI menyajikan spesifikasi OpenAPI 3.0 untuk Swagger UI.
+func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(openapiSpec(s.cfg))
+}
+
+// swaggerContentTypes adalah daftar aset Swagger UI yang boleh diakses.
+var swaggerContentTypes = map[string]string{
+	"swagger-ui.css":                  "text/css; charset=utf-8",
+	"swagger-ui-bundle.js":            "application/javascript; charset=utf-8",
+	"swagger-ui-standalone-preset.js": "application/javascript; charset=utf-8",
+}
+
+// handleSwaggerAsset menyajikan aset Swagger UI yang di-embed di binary.
+func (s *Server) handleSwaggerAsset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("file")
+	contentType, allowed := swaggerContentTypes[name]
+	if !allowed {
+		fail(w, http.StatusNotFound, "aset Swagger UI tidak ditemukan")
+		return
+	}
+	data, err := swaggerAssets.ReadFile("swaggerui/" + name)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "gagal membaca aset Swagger UI")
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 // ---- Sesi ----

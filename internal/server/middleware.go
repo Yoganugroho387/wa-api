@@ -33,7 +33,7 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 }
 
 // authMiddleware memeriksa API token (jika API_TOKEN diset).
-// Endpoint publik: /, /health, /docs.
+// Endpoint publik: /, /health, /docs, /openapi.json, dan aset /swagger-ui/*.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.APIToken == "" {
@@ -41,7 +41,8 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		p := r.URL.Path
-		if p == "/" || p == "/health" || p == "/docs" || strings.HasPrefix(p, "/api/public") {
+		if p == "/" || p == "/health" || p == "/docs" || p == "/openapi.json" ||
+			strings.HasPrefix(p, "/swagger-ui/") || strings.HasPrefix(p, "/api/public") {
 			next.ServeHTTP(w, r)
 			return
 		}
