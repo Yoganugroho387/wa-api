@@ -325,16 +325,20 @@ func TestOpenAPISpec(t *testing.T) {
 		t.Fatalf("description watermark hilang: %q", spec.Info.Description)
 	}
 	wantPaths := []string{
-		"/", "/health", "/docs", "/openapi.json",
+		"/", "/health", "/docs", "/openapi.json", "/login",
 		"/api/status", "/api/connect", "/api/disconnect", "/api/login/qr", "/api/qr", "/api/qr.png", "/api/login/pair", "/api/logout",
-		"/api/send/text", "/api/send/image", "/api/send/media", "/api/send/bulk", "/api/check",
+		"/api/accounts", "/api/accounts/{name}",
+		"/api/send/text", "/api/send/image", "/api/send/media", "/api/send/video", "/api/send/audio", "/api/send/document", "/api/send/link-preview", "/api/send/bulk", "/api/check",
 		"/api/groups", "/api/groups/create", "/api/groups/info", "/api/groups/participants",
 		"/api/groups/name", "/api/groups/topic", "/api/groups/settings", "/api/groups/photo",
 		"/api/groups/invite-link", "/api/groups/join", "/api/groups/leave",
+		"/api/groups/requests", "/api/groups/approval-mode",
 		"/api/profile-picture", "/api/user-info", "/api/events",
-		"/api/webhook", "/api/webhook/test",
+		"/api/webhook", "/api/webhook/test", "/api/webhook/deliveries", "/api/webhook/deliveries/{id}", "/api/webhook/retry",
 		"/api/send/reaction", "/api/send/delete", "/api/send/edit", "/api/send/location", "/api/send/contact",
-		"/api/send/async", "/api/queue", "/api/messages", "/api/messages/{id}",
+		"/api/send/read", "/api/send/typing", "/api/send/presence",
+		"/api/send/async", "/api/queue", "/api/queue/retry", "/api/messages", "/api/messages/{id}",
+		"/api/logs", "/api/logs/{id}",
 	}
 	for _, p := range wantPaths {
 		if len(spec.Paths[p]) == 0 {
@@ -342,7 +346,10 @@ func TestOpenAPISpec(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"/api/send/media", "/api/send/bulk", "/api/send/image", "/api/send/text",
+		"/api/send/video", "/api/send/audio", "/api/send/document", "/api/send/link-preview",
 		"/api/send/reaction", "/api/send/delete", "/api/send/edit", "/api/send/location", "/api/send/contact",
+		"/api/send/read", "/api/send/typing", "/api/send/presence",
+		"/api/accounts", "/api/webhook/retry", "/api/queue/retry", "/api/groups/requests", "/api/groups/approval-mode",
 		"/api/send/async", "/api/groups/create", "/api/groups/participants",
 		"/api/groups/name", "/api/groups/topic", "/api/groups/settings", "/api/groups/photo",
 		"/api/groups/invite-link", "/api/groups/join", "/api/groups/leave"} {
@@ -350,20 +357,23 @@ func TestOpenAPISpec(t *testing.T) {
 			t.Fatalf("spec tidak memuat POST %q", p)
 		}
 	}
-	for _, p := range []string{"/api/groups/info", "/api/queue", "/api/messages", "/api/messages/{id}"} {
+	for _, p := range []string{"/api/groups/info", "/api/queue", "/api/messages", "/api/messages/{id}",
+		"/api/accounts", "/api/groups/requests", "/api/webhook/deliveries", "/api/webhook/deliveries/{id}",
+		"/api/logs", "/api/logs/{id}", "/login"} {
 		if _, ok := spec.Paths[p]["get"]; !ok {
 			t.Fatalf("spec tidak memuat GET %q", p)
 		}
 	}
 	for _, field := range []string{"image_base64", "reply_to", "reply_participant", "base64", "mime_type", "delay_ms",
 		"emoji", "message_id", "display_name", "participants", "batch_id", "receipt", "is_locked", "is_announce",
+		"matched_text", "message_ids", "join_approval_required", "event_id",
 		"Forbidden", "TooManyRequests", "PayloadTooLarge"} {
 		if !strings.Contains(rec.Body.String(), `"`+field+`"`) {
 			t.Fatalf("spec tidak memuat field %q", field)
 		}
 	}
 	// Endpoint publik harus tanpa security.
-	for _, p := range []string{"/", "/health", "/docs", "/openapi.json"} {
+	for _, p := range []string{"/", "/health", "/docs", "/openapi.json", "/login"} {
 		sec, ok := spec.Paths[p]["get"]["security"]
 		if !ok {
 			t.Fatalf("path publik %q tidak punya security: []", p)

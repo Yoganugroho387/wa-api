@@ -1,0 +1,40 @@
+# WA API - HTTP API WhatsApp berbasis whatsmeow.
+# Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+#
+# Jalankan:
+#   docker compose up -d --build
+#   docker compose logs -f
+#
+# Lalu buka halaman login di http://localhost:8080/login
+# atau dokumentasi API di http://localhost:8080/docs
+
+services:
+  wa-api:
+    build: .
+    image: wa-api:latest
+    container_name: wa-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      DB_PATH: "/app/data/wa.db"
+      # Isi API token / API keys agar endpoint API terlindungi.
+      API_TOKEN: ${API_TOKEN:-}
+      API_KEYS: ${API_KEYS:-}
+      MAX_BODY_MB: ${MAX_BODY_MB:-32}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-0}
+      APP_NAME: ${APP_NAME:-WA API}
+      APP_AUTHOR: ${APP_AUTHOR:-Yoganugroho387}
+      REPO_URL: ${REPO_URL:-https://github.com/Yoganugroho387/wa-api}
+      MESSAGE_WATERMARK: ${MESSAGE_WATERMARK:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      WEBHOOK_EVENTS: ${WEBHOOK_EVENTS:-}
+      AUDIT_LOG: ${AUDIT_LOG:-true}
+      AUDIT_MAX_ROWS: ${AUDIT_MAX_ROWS:-5000}
+    volumes:
+      - wa-data:/app/data
+
+volumes:
+  wa-data:

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -28,11 +27,6 @@ type QRSession struct {
 	ch     <-chan whatsmeow.QRChannelItem
 }
 
-var (
-	qrMu     sync.Mutex
-	activeQR *QRSession
-)
-
 // QRLogin memulai proses login via QR. Mengembalikan channel QR.
 // QR pertama bisa diambil lewat GetQR() setelah event masuk.
 func (m *Manager) QRLogin() (<-chan whatsmeow.QRChannelItem, error) {
@@ -40,14 +34,14 @@ func (m *Manager) QRLogin() (<-chan whatsmeow.QRChannelItem, error) {
 		return nil, ErrAlreadyLoggedIn
 	}
 
-	qrMu.Lock()
-	defer qrMu.Unlock()
+	m.qrMu.Lock()
+	defer m.qrMu.Unlock()
 
-	if activeQR != nil {
-		activeQR.cancel()
+	if m.activeQR != nil {
+		m.activeQR.cancel()
 		m.client.Disconnect()
 		time.Sleep(100 * time.Millisecond)
-		activeQR = nil
+		m.activeQR = nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -63,7 +57,7 @@ func (m *Manager) QRLogin() (<-chan whatsmeow.QRChannelItem, error) {
 		return nil, fmt.Errorf("gagal connect: %w", err)
 	}
 	sess := &QRSession{cancel: cancel, ch: ch}
-	activeQR = sess
+	m.activeQR = sess
 
 	m.setState("qr", "")
 	go m.consumeQR(ctx, sess)
@@ -73,11 +67,11 @@ func (m *Manager) QRLogin() (<-chan whatsmeow.QRChannelItem, error) {
 // consumeQR membaca channel QR dari whatsmeow, menyimpan QR terbaru + PNG, lalu mengklaim state.
 func (m *Manager) consumeQR(ctx context.Context, sess *QRSession) {
 	defer func() {
-		qrMu.Lock()
-		if activeQR == sess {
-			activeQR = nil
+		m.qrMu.Lock()
+		if m.activeQR == sess {
+			m.activeQR = nil
 		}
-		qrMu.Unlock()
+		m.qrMu.Unlock()
 	}()
 
 	for item := range sess.ch {
@@ -149,14 +143,14 @@ func (m *Manager) PairPhone(ctx context.Context, phone string) (string, error) {
 		return "", errors.New("nomor telepon wajib diisi")
 	}
 
-	qrMu.Lock()
-	if activeQR != nil {
-		activeQR.cancel()
+	m.qrMu.Lock()
+	if m.activeQR != nil {
+		m.activeQR.cancel()
 		m.client.Disconnect()
 		time.Sleep(100 * time.Millisecond)
-		activeQR = nil
+		m.activeQR = nil
 	}
-	qrMu.Unlock()
+	m.qrMu.Unlock()
 
 	m.setState("pair", "")
 	if err := m.client.Connect(); err != nil {

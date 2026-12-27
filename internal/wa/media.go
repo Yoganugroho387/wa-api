@@ -218,6 +218,11 @@ func loadMedia(ctx context.Context, srcURL, srcBase64, filename, mimeHint string
 
 // SendMedia mengirim media (gambar, video, audio, dokumen) dari URL atau base64.
 func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any, error) {
+	return m.sendMedia(ctx, in, "")
+}
+
+// sendMedia adalah implementasi SendMedia dengan batchID opsional untuk riwayat bulk.
+func (m *Manager) sendMedia(ctx context.Context, in MediaInput, batchID string) (map[string]any, error) {
 	mediaType, err := normalizeMediaType(in.Type)
 	if err != nil {
 		return nil, err
@@ -225,6 +230,9 @@ func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any,
 	jid, err := parseJID(in.To)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(in.URL) == "" && strings.TrimSpace(in.Base64) == "" {
+		return nil, errors.New("url atau base64 wajib diisi")
 	}
 	if !m.client.IsConnected() {
 		return nil, ErrNotLoggedIn
@@ -318,7 +326,7 @@ func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any,
 	if in.Reply != nil {
 		replyTo = in.Reply.MessageID
 	}
-	m.recordSent(in.To, jid.String(), mediaType, caption, replyTo, "", string(resp.ID), resp.Timestamp)
+	m.recordSent(in.To, jid.String(), mediaType, caption, replyTo, batchID, string(resp.ID), resp.Timestamp)
 	out := map[string]any{
 		"to":        jid.String(),
 		"type":      mediaType,
@@ -327,6 +335,9 @@ func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any,
 	}
 	if mediaType == "document" {
 		out["filename"] = payload.filename
+	}
+	if replyTo != "" {
+		out["reply_to"] = replyTo
 	}
 	return out, nil
 }
@@ -340,5 +351,41 @@ func (m *Manager) SendImage(ctx context.Context, to, imageURL, imageBase64, capt
 		Base64:  imageBase64,
 		Caption: caption,
 		Reply:   reply,
+	})
+}
+
+// SendVideo mengirim video dari URL atau base64 dengan caption.
+func (m *Manager) SendVideo(ctx context.Context, to, videoURL, videoBase64, caption string, reply *ReplyInfo) (map[string]any, error) {
+	return m.SendMedia(ctx, MediaInput{
+		To:      to,
+		Type:    "video",
+		URL:     videoURL,
+		Base64:  videoBase64,
+		Caption: caption,
+		Reply:   reply,
+	})
+}
+
+// SendAudio mengirim audio dari URL atau base64.
+func (m *Manager) SendAudio(ctx context.Context, to, audioURL, audioBase64 string, reply *ReplyInfo) (map[string]any, error) {
+	return m.SendMedia(ctx, MediaInput{
+		To:     to,
+		Type:   "audio",
+		URL:    audioURL,
+		Base64: audioBase64,
+		Reply:  reply,
+	})
+}
+
+// SendDocument mengirim dokumen dari URL atau base64 dengan nama file dan caption opsional.
+func (m *Manager) SendDocument(ctx context.Context, to, docURL, docBase64, filename, caption string, reply *ReplyInfo) (map[string]any, error) {
+	return m.SendMedia(ctx, MediaInput{
+		To:       to,
+		Type:     "document",
+		URL:      docURL,
+		Base64:   docBase64,
+		Caption:  caption,
+		Filename: filename,
+		Reply:    reply,
 	})
 }

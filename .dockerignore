@@ -1,0 +1,29 @@
+# Build output
+/wa-api
+/wa-api.exe
+/bin/
+/dist/
+
+# Data & sesi WhatsApp
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.session
+
+# Env rahasia
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Log & file sementara
+*.log
+.git/
+.gitignore
+*.exe

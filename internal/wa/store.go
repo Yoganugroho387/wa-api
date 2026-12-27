@@ -42,7 +42,7 @@ var receiptRank = map[string]int{
 	"played":    3,
 }
 
-// initMessageStore membuat tabel riwayat pesan bila belum ada.
+// initMessageStore membuat tabel riwayat pesan, audit log, dan riwayat webhook bila belum ada.
 func (m *Manager) initMessageStore() error {
 	if m.db == nil {
 		return errors.New("database belum dibuka")
@@ -67,11 +67,64 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_id ON messages(id);
 CREATE INDEX IF NOT EXISTS idx_messages_batch ON messages(batch_id);
 CREATE INDEX IF NOT EXISTS idx_messages_status ON messages(status);
+CREATE TABLE IF NOT EXISTS webhook_logs (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  http_status INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_status ON webhook_logs(status);
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_type ON webhook_logs(type);
 `
 	if _, err := m.db.Exec(schema); err != nil {
 		return fmt.Errorf("gagal membuat tabel messages: %w", err)
 	}
+	// Migrasi untuk database lama: pastikan kolom payload ada di webhook_logs.
+	if err := m.ensureColumn("webhook_logs", "payload", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("gagal migrasi webhook_logs: %w", err)
+	}
 	return nil
+}
+
+// ensureColumn menambahkan kolom ke tabel bila belum ada (migrasi ringan SQLite).
+func (m *Manager) ensureColumn(table, column, definition string) error {
+	if m.db == nil {
+		return errors.New("database belum dibuka")
+	}
+	rows, err := m.db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			colType    string
+			notNull    int
+			defaultVal sql.NullString
+			pk         int
+		)
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &defaultVal, &pk); err != nil {
+			return err
+		}
+		if strings.EqualFold(name, column) {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = m.db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
+	return err
 }
 
 // insertMessage menambahkan baris pesan baru dan mengembalikan seq-nya.
@@ -160,6 +213,89 @@ func (m *Manager) markMessageSent(seq int64, id, toJID, errText string) {
 	}
 	if _, err := m.db.Exec(`UPDATE messages SET status = 'sent', id = ?, to_jid = ?, error = '', sent_at = ? WHERE seq = ?`, id, toJID, now, seq); err != nil {
 		m.log.Errorf("gagal update riwayat pesan: %v", err)
+	}
+}
+
+// listPendingMessages membaca semua baris berstatus pending (urut seq naik)
+// untuk melanjutkan antrean setelah server restart.
+func (m *Manager) listPendingMessages() []StoredMessage {
+	if m.db == nil {
+		return nil
+	}
+	rows, err := m.db.Query(`SELECT seq, id, to_input, to_jid, type, content, status, error, reply_to, batch_id, receipt, receipt_at, created_at, sent_at FROM messages WHERE status = 'pending' ORDER BY seq ASC`)
+	if err != nil {
+		m.log.Errorf("gagal membaca antrean pending: %v", err)
+		return nil
+	}
+	defer rows.Close()
+	var out []StoredMessage
+	for rows.Next() {
+		var msg StoredMessage
+		if err := rows.Scan(&msg.Seq, &msg.ID, &msg.To, &msg.ToJID, &msg.Type, &msg.Content, &msg.Status, &msg.Error, &msg.ReplyTo, &msg.BatchID, &msg.Receipt, &msg.ReceiptAt, &msg.CreatedAt, &msg.SentAt); err != nil {
+			continue
+		}
+		out = append(out, msg)
+	}
+	return out
+}
+
+// resetPendingToQueue mengembalikan baris yang gagal/terhenti menjadi pending agar bisa dikirim ulang.
+// Bila seq > 0 hanya baris tersebut; bila seq == 0 semua baris failed.
+func (m *Manager) resetFailedToQueue(seq int64) (int64, error) {
+	if m.db == nil {
+		return 0, errors.New("riwayat pesan tidak tersedia")
+	}
+	var res sql.Result
+	var err error
+	if seq > 0 {
+		res, err = m.db.Exec(`UPDATE messages SET status = 'pending', error = '', sent_at = '' WHERE seq = ? AND status IN ('failed', 'pending')`, seq)
+	} else {
+		res, err = m.db.Exec(`UPDATE messages SET status = 'pending', error = '', sent_at = '' WHERE status = 'failed'`)
+	}
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// countPendingMessages menghitung baris pending di database.
+func (m *Manager) countPendingMessages() int {
+	if m.db == nil {
+		return 0
+	}
+	var n int
+	_ = m.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE status = 'pending'`).Scan(&n)
+	return n
+}
+
+// PendingMessageCount mengembalikan jumlah baris pesan berstatus pending di database.
+func (m *Manager) PendingMessageCount() int {
+	return m.countPendingMessages()
+}
+
+// updateReadStatus menandai baris pesan keluar dengan ID tertentu (atau seluruh pesan
+// terkirim di chat tersebut) sebagai sudah dibaca.
+func (m *Manager) updateReadStatus(chatJID string, ids []string, at string) {
+	if m.db == nil {
+		return
+	}
+	if at == "" {
+		at = time.Now().Format(time.RFC3339)
+	}
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, err := m.db.Exec(`UPDATE messages SET receipt = 'read', receipt_at = ? WHERE id = ? AND receipt IN ('', 'sender', 'delivered')`, at, id); err != nil {
+			m.log.Errorf("gagal update status baca pesan: %v", err)
+		}
+	}
+	if strings.TrimSpace(chatJID) != "" {
+		if _, err := m.db.Exec(`UPDATE messages SET receipt = 'read', receipt_at = ? WHERE to_jid = ? AND status = 'sent' AND receipt IN ('', 'sender', 'delivered')`, at, chatJID); err != nil {
+			m.log.Errorf("gagal update status baca pesan: %v", err)
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/types"
@@ -61,15 +62,17 @@ func groupInfoMap(g *types.GroupInfo) map[string]any {
 		})
 	}
 	return map[string]any{
-		"jid":               g.JID.String(),
-		"name":              g.Name,
-		"topic":             g.Topic,
-		"owner":             g.OwnerJID.String(),
-		"participant_count": g.ParticipantCount,
-		"participants":      participants,
-		"is_locked":         g.IsLocked,
-		"is_announce":       g.IsAnnounce,
-		"is_community":      g.IsParent,
+		"jid":                    g.JID.String(),
+		"name":                   g.Name,
+		"topic":                  g.Topic,
+		"owner":                  g.OwnerJID.String(),
+		"participant_count":      g.ParticipantCount,
+		"participants":           participants,
+		"is_locked":              g.IsLocked,
+		"is_announce":            g.IsAnnounce,
+		"is_community":           g.IsParent,
+		"join_approval_required": g.IsJoinApprovalRequired,
+		"member_add_mode":        string(g.MemberAddMode),
 	}
 }
 
@@ -303,4 +306,92 @@ func (m *Manager) LeaveGroup(ctx context.Context, jidStr string) (map[string]any
 	}
 	m.recordEvent("group_left", "Keluar dari grup: "+jid.String())
 	return map[string]any{"jid": jid.String(), "left": true}, nil
+}
+
+// GetGroupRequests mengambil daftar permintaan join grup (menunggu persetujuan admin).
+func (m *Manager) GetGroupRequests(ctx context.Context, jidStr string) (map[string]any, error) {
+	jid, err := parseGroupJID(jidStr)
+	if err != nil {
+		return nil, err
+	}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	reqs, err := m.client.GetGroupRequestParticipants(ctx, jid)
+	if err != nil {
+		return nil, fmt.Errorf("gagal mengambil permintaan join grup: %w", err)
+	}
+	list := make([]map[string]any, 0, len(reqs))
+	for _, r := range reqs {
+		list = append(list, map[string]any{
+			"jid":          r.JID.String(),
+			"requested_at": r.RequestedAt.Format(time.RFC3339),
+		})
+	}
+	return map[string]any{
+		"jid":      jid.String(),
+		"count":    len(list),
+		"requests": list,
+	}, nil
+}
+
+// UpdateGroupRequests menyetujui (approve) atau menolak (reject) permintaan join grup.
+// action: approve | reject
+func (m *Manager) UpdateGroupRequests(ctx context.Context, jidStr, action string, participants []string) (map[string]any, error) {
+	jid, err := parseGroupJID(jidStr)
+	if err != nil {
+		return nil, err
+	}
+	pids, err := parseParticipants(participants)
+	if err != nil {
+		return nil, err
+	}
+	var act whatsmeow.ParticipantRequestChange
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "approve", "setuju", "terima":
+		act = whatsmeow.ParticipantChangeApprove
+	case "reject", "tolak":
+		act = whatsmeow.ParticipantChangeReject
+	default:
+		return nil, fmt.Errorf("action tidak didukung: %s (pakai approve/reject)", action)
+	}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	updated, err := m.client.UpdateGroupRequestParticipants(ctx, jid, pids, act)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memproses permintaan join grup: %w", err)
+	}
+	out := make([]map[string]any, 0, len(updated))
+	for _, p := range updated {
+		out = append(out, map[string]any{
+			"jid":   p.JID.String(),
+			"error": p.Error,
+		})
+	}
+	m.recordEvent("group_requests_"+string(act), fmt.Sprintf("Grup %s: %s %d peserta", jid.String(), action, len(pids)))
+	return map[string]any{
+		"jid":     jid.String(),
+		"action":  string(act),
+		"updated": out,
+	}, nil
+}
+
+// SetGroupJoinApprovalMode mengaktifkan / menonaktifkan mode persetujuan join grup.
+func (m *Manager) SetGroupJoinApprovalMode(ctx context.Context, jidStr string, required bool) (map[string]any, error) {
+	jid, err := parseGroupJID(jidStr)
+	if err != nil {
+		return nil, err
+	}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	if err := m.client.SetGroupJoinApprovalMode(ctx, jid, required); err != nil {
+		return nil, fmt.Errorf("gagal mengubah mode persetujuan join grup: %w", err)
+	}
+	return map[string]any{
+		"jid":                    jid.String(),
+		"join_approval_required": required,
+		"updated":                true,
+	}, nil
 }

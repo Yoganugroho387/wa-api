@@ -7,7 +7,8 @@ import "testing"
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"PORT", "DB_PATH", "API_TOKEN", "APP_NAME", "APP_AUTHOR", "REPO_URL", "MESSAGE_WATERMARK", "WEBHOOK_URL", "WEBHOOK_SECRET"} {
+	for _, k := range []string{"PORT", "DB_PATH", "API_TOKEN", "APP_NAME", "APP_AUTHOR", "REPO_URL", "MESSAGE_WATERMARK",
+		"WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_EVENTS", "MAX_BODY_MB", "RATE_LIMIT_PER_MIN", "API_KEYS", "AUDIT_LOG", "AUDIT_MAX_ROWS"} {
 		t.Setenv(k, "")
 	}
 }
@@ -75,8 +76,42 @@ func TestLoadWebhookConfig(t *testing.T) {
 	}
 	t.Setenv("WEBHOOK_URL", "https://example.com/hook")
 	t.Setenv("WEBHOOK_SECRET", "rahasia")
+	t.Setenv("WEBHOOK_EVENTS", "message, receipt")
 	c = Load()
 	if c.WebhookURL != "https://example.com/hook" || c.WebhookSecret != "rahasia" {
 		t.Fatalf("webhook env tidak terbaca: %+v", c)
+	}
+	if c.WebhookEvents != "message, receipt" {
+		t.Fatalf("WebhookEvents = %q", c.WebhookEvents)
+	}
+}
+
+func TestLoadAuditConfig(t *testing.T) {
+	clearEnv(t)
+	c := Load()
+	if !c.AuditLog {
+		t.Fatalf("AUDIT_LOG default harus aktif")
+	}
+	if c.AuditMaxRows != DefaultAuditMaxRows {
+		t.Fatalf("AUDIT_MAX_ROWS default = %d, want %d", c.AuditMaxRows, DefaultAuditMaxRows)
+	}
+	for _, val := range []string{"off", "OFF", "false", "0", "no"} {
+		clearEnv(t)
+		t.Setenv("AUDIT_LOG", val)
+		if Load().AuditLog {
+			t.Fatalf("AUDIT_LOG=%q harus nonaktif", val)
+		}
+	}
+	t.Setenv("AUDIT_MAX_ROWS", "250")
+	if got := Load().AuditMaxRows; got != 250 {
+		t.Fatalf("AUDIT_MAX_ROWS=250 -> %d", got)
+	}
+	t.Setenv("AUDIT_MAX_ROWS", "0")
+	if got := Load().AuditMaxRows; got != 0 {
+		t.Fatalf("AUDIT_MAX_ROWS=0 (tanpa pemangkasan) -> %d", got)
+	}
+	t.Setenv("AUDIT_MAX_ROWS", "abc")
+	if got := Load().AuditMaxRows; got != DefaultAuditMaxRows {
+		t.Fatalf("AUDIT_MAX_ROWS tidak valid -> %d, want default", got)
 	}
 }

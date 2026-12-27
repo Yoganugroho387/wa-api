@@ -1,0 +1,49 @@
+# WA API - HTTP API WhatsApp berbasis whatsmeow.
+# Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+#
+# Build image Docker untuk memastikan Dockerfile valid (tanpa push ke registry).
+
+name: Docker Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - docker-compose.yml
+      - go.mod
+      - go.sum
+      - "**/*.go"
+  pull_request:
+    paths:
+      - Dockerfile
+      - docker-compose.yml
+      - go.mod
+      - go.sum
+      - "**/*.go"
+  workflow_dispatch:
+
+jobs:
+  docker:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t wa-api:ci .
+
+      - name: Test container starts
+        run: |
+          docker run -d --name wa-api-ci -p 8080:8080 wa-api:ci
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8080/health; then
+              echo ""
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/health
+          docker logs wa-api-ci
+          docker stop wa-api-ci

@@ -34,12 +34,19 @@ type QueueItem struct {
 	To      string `json:"to"`
 	Message string `json:"message"`
 	ReplyTo string `json:"reply_to,omitempty"`
+	// Resumed menandai item yang dimuat ulang dari database setelah server restart.
+	// Item seperti ini menunggu koneksi WhatsApp siap sebelum dianggap gagal.
+	Resumed bool `json:"resumed,omitempty"`
+	// Prepared menandai Message sudah berisi konten final (dengan watermark)
+	// sehingga tidak perlu diterapkan watermark lagi.
+	Prepared bool `json:"-"`
 }
 
 // QueueStats adalah status runtime antrean pesan.
 type QueueStats struct {
 	Running   bool   `json:"running"`
 	Buffered  int    `json:"buffered"`
+	Resumed   int    `json:"resumed"`
 	Processed int    `json:"processed"`
 	Sent      int    `json:"sent"`
 	Failed    int    `json:"failed"`
@@ -62,12 +69,53 @@ type MessageQueue struct {
 	doneCh  chan struct{}
 }
 
-// newMessageQueue membuat antrean pesan dan menjalankan worker-nya.
+// newMessageQueue membuat antrean pesan, memuat ulang item pending dari database
+// (resume setelah restart), lalu menjalankan worker.
 func newMessageQueue(m *Manager) *MessageQueue {
-	q := &MessageQueue{mgr: m, delay: 1500 * time.Millisecond}
+	q := &MessageQueue{mgr: m, delay: 1500 * time.Millisecond, doneCh: make(chan struct{})}
 	q.cond = sync.NewCond(&q.mu)
+	q.stats.Resumed = q.loadPendingFromDB(true)
 	go q.worker()
 	return q
+}
+
+// loadPendingFromDB memuat baris berstatus pending dari database ke memori bila belum ada.
+// Mengembalikan jumlah item yang ditambahkan.
+func (q *MessageQueue) loadPendingFromDB(resumed bool) int {
+	rows := q.mgr.listPendingMessages()
+	return q.loadRows(rows, resumed)
+}
+
+// loadRows memasukkan baris pesan (status pending) ke antrean bila belum ada di memori.
+func (q *MessageQueue) loadRows(rows []StoredMessage, resumed bool) int {
+	if len(rows) == 0 {
+		return 0
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	exists := make(map[int64]bool, len(q.items))
+	for _, it := range q.items {
+		exists[it.Seq] = true
+	}
+	added := 0
+	for _, row := range rows {
+		if exists[row.Seq] {
+			continue
+		}
+		// Konten di database sudah memuat watermark; tandai Prepared agar
+		// watermark tidak ditambahkan dua kali saat dikirim.
+		q.items = append(q.items, QueueItem{
+			Seq:      row.Seq,
+			To:       row.To,
+			Message:  row.Content,
+			ReplyTo:  row.ReplyTo,
+			Resumed:  resumed,
+			Prepared: true,
+		})
+		added++
+	}
+	q.stats.Buffered = len(q.items)
+	return added
 }
 
 // SetDelay mengatur jeda antar pesan (default 1500 ms).
@@ -113,6 +161,38 @@ func (q *MessageQueue) Enqueue(to, message, replyTo string) (int64, error) {
 	return seq, nil
 }
 
+// Retry mengembalikan baris failed (seq > 0: baris tersebut; seq == 0: semua failed)
+// menjadi pending lalu memasukkannya kembali ke antrean.
+// Mengembalikan jumlah pesan yang masuk antrean.
+func (q *MessageQueue) Retry(seq int64) (int, error) {
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		return 0, errors.New("antrean sedang berhenti")
+	}
+	q.mu.Unlock()
+
+	if seq > 0 {
+		if msg, found := q.mgr.GetMessage(fmt.Sprintf("%d", seq)); !found || msg.Seq != seq {
+			return 0, errors.New("pesan dengan seq tersebut tidak ditemukan")
+		}
+	}
+	n, err := q.mgr.resetFailedToQueue(seq)
+	if err != nil {
+		return 0, fmt.Errorf("gagal reset status antrean: %w", err)
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	// Muat ulang seluruh baris pending agar urutan seq tetap terjaga
+	// (baris yang di-retry bisa lebih lama dari item yang sedang menunggu).
+	added := q.loadPendingFromDB(false)
+	if added > 0 {
+		q.cond.Broadcast()
+	}
+	return added, nil
+}
+
 // Stats mengembalikan status antrean saat ini.
 func (q *MessageQueue) Stats() QueueStats {
 	q.mu.Lock()
@@ -133,6 +213,8 @@ func (q *MessageQueue) Pending() []QueueItem {
 }
 
 // Stop menghentikan worker setelah item saat ini selesai diproses.
+// Item pending yang belum terkirim tetap tersimpan di database dan akan
+// dilanjutkan (resume) saat server dijalankan lagi.
 func (q *MessageQueue) Stop() {
 	q.mu.Lock()
 	if q.closed {
@@ -146,6 +228,7 @@ func (q *MessageQueue) Stop() {
 
 // worker memproses antrean satu per satu.
 func (q *MessageQueue) worker() {
+	defer close(q.doneCh)
 	for {
 		q.mu.Lock()
 		for len(q.items) == 0 && !q.closed {
@@ -178,21 +261,56 @@ func (q *MessageQueue) worker() {
 	}
 }
 
+// waitReady menunggu client tersambung untuk item yang dimuat ulang dari database
+// (mis. saat server baru start dan WhatsApp sedang connecting).
+// Bila perangkat belum pernah login (Store.ID nil) tidak ada yang ditunggu.
+// Mengembalikan false bila antrean dihentikan atau waktu tunggu habis.
+func (q *MessageQueue) waitReady(maxWait time.Duration) bool {
+	if q.mgr.client == nil || q.mgr.client.Store.ID == nil {
+		return false
+	}
+	deadline := time.Now().Add(maxWait)
+	for {
+		if q.mgr.client.IsConnected() {
+			return true
+		}
+		q.mu.Lock()
+		closed := q.closed
+		q.mu.Unlock()
+		if closed || time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // process mengirim satu item antrean lalu memperbarui riwayat.
 func (q *MessageQueue) process(item QueueItem) {
 	m := q.mgr
 	if !m.client.IsConnected() {
-		errMsg := ErrNotLoggedIn.Error()
-		m.markMessageSent(item.Seq, "", "", errMsg)
-		q.finish(false, errMsg)
-		return
+		if item.Resumed && q.waitReady(2*time.Minute) {
+			// lanjut kirim setelah tersambung
+		} else {
+			errMsg := ErrNotLoggedIn.Error()
+			m.markMessageSent(item.Seq, "", "", errMsg)
+			q.finish(false, errMsg)
+			return
+		}
 	}
 	var reply *ReplyInfo
 	if item.ReplyTo != "" {
 		reply = &ReplyInfo{MessageID: item.ReplyTo}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	res, err := m.sendText(ctx, item.To, item.Message, reply, "", item.Seq)
+	var (
+		res map[string]any
+		err error
+	)
+	if item.Prepared {
+		res, err = m.sendTextContent(ctx, item.To, item.Message, reply, "", item.Seq)
+	} else {
+		res, err = m.sendText(ctx, item.To, item.Message, reply, "", item.Seq)
+	}
 	cancel()
 	if err != nil {
 		m.markMessageSent(item.Seq, "", "", err.Error())
@@ -248,5 +366,22 @@ func (m *Manager) SendAsync(to, message, replyTo string) (map[string]any, error)
 		"to":     to,
 		"status": "pending",
 		"stats":  m.queue.Stats(),
+	}, nil
+}
+
+// RetryQueue memasukkan kembali pesan failed ke antrean.
+// seq > 0 untuk satu pesan, seq == 0 untuk semua pesan failed.
+func (m *Manager) RetryQueue(seq int64) (map[string]any, error) {
+	if m.queue == nil {
+		return nil, errors.New("antrean tidak tersedia")
+	}
+	n, err := m.queue.Retry(seq)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"requeued": n,
+		"seq":      seq,
+		"stats":    m.queue.Stats(),
 	}, nil
 }

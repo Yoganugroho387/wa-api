@@ -32,10 +32,13 @@ type Config struct {
 
 	WebhookURL    string // WEBHOOK_URL (kosong = webhook nonaktif)
 	WebhookSecret string // WEBHOOK_SECRET (opsional, untuk signature HMAC SHA-256)
+	WebhookEvents string // WEBHOOK_EVENTS (opsional filter tipe event, pisah koma; "*" = semua)
 
 	MaxBodyBytes    int64  // MAX_BODY_MB (default 32 MB)
 	RateLimitPerMin int    // RATE_LIMIT_PER_MIN (default 0 = nonaktif)
 	APIKeys         string // API_KEYS (opsional, format "nama:token:role,nama:token:role")
+	AuditLog        bool   // AUDIT_LOG (default true; "off"/"false"/"0" = nonaktif)
+	AuditMaxRows    int    // AUDIT_MAX_ROWS (default 5000, 0 = tanpa pemangkasan)
 }
 
 // Load membaca konfigurasi dari environment dengan default yang aman untuk lokal.
@@ -72,10 +75,46 @@ func Load() Config {
 		MessageWatermark: messageWatermarkFromEnv(),
 		WebhookURL:       strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
 		WebhookSecret:    strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
+		WebhookEvents:    strings.TrimSpace(os.Getenv("WEBHOOK_EVENTS")),
 		MaxBodyBytes:     maxBodyBytesFromEnv(),
 		RateLimitPerMin:  rateLimitFromEnv(),
 		APIKeys:          strings.TrimSpace(os.Getenv("API_KEYS")),
+		AuditLog:         auditLogFromEnv(),
+		AuditMaxRows:     auditMaxRowsFromEnv(),
 	})
+}
+
+// DefaultAuditMaxRows adalah jumlah maksimal baris audit log default.
+const DefaultAuditMaxRows = 5000
+
+// auditLogFromEnv membaca AUDIT_LOG. Kosong = aktif; off/false/0/no = nonaktif.
+func auditLogFromEnv() bool {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv("AUDIT_LOG")))
+	switch raw {
+	case "off", "false", "0", "no":
+		return false
+	default:
+		return true
+	}
+}
+
+// auditMaxRowsFromEnv membaca AUDIT_MAX_ROWS. Kosong/tidak valid = default.
+func auditMaxRowsFromEnv() int {
+	raw := strings.TrimSpace(os.Getenv("AUDIT_MAX_ROWS"))
+	if raw == "" {
+		return DefaultAuditMaxRows
+	}
+	n := 0
+	for _, ch := range raw {
+		if ch < '0' || ch > '9' {
+			return DefaultAuditMaxRows
+		}
+		n = n*10 + int(ch-'0')
+	}
+	if n <= 0 {
+		return 0
+	}
+	return n
 }
 
 // messageWatermarkFromEnv membaca MESSAGE_WATERMARK.
@@ -146,6 +185,9 @@ func ApplyDefaults(c Config) Config {
 	}
 	if c.MaxBodyBytes <= 0 {
 		c.MaxBodyBytes = DefaultMaxBodyBytes
+	}
+	if c.AuditMaxRows < 0 {
+		c.AuditMaxRows = 0
 	}
 	return c
 }

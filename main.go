@@ -21,16 +21,40 @@ func main() {
 	}
 	defer mgr.Close()
 	mgr.SetWatermark(cfg.MessageWatermark)
-	mgr.SetWebhookDispatcher(wa.NewWebhookDispatcher(cfg.WebhookURL, cfg.WebhookSecret))
+	mgr.SetAuditMaxRows(cfg.AuditMaxRows)
+	mgr.SetWebhookDispatcher(wa.NewWebhookDispatcherWithEvents(cfg.WebhookURL, cfg.WebhookSecret, cfg.WebhookEvents))
 	if cfg.WebhookURL != "" {
-		log.Printf("webhook aktif: %s", cfg.WebhookURL)
+		if evs := wa.ParseWebhookEvents(cfg.WebhookEvents); len(evs) > 0 {
+			log.Printf("webhook aktif: %s (event: %v)", cfg.WebhookURL, evs)
+		} else {
+			log.Printf("webhook aktif: %s (semua event)", cfg.WebhookURL)
+		}
+	}
+
+	// Multi-akun: daftarkan akun lain yang database-nya sudah ada di folder accounts/.
+	multi := wa.NewMultiManagerFrom(mgr, cfg.DBPath)
+	multi.DiscoverAccounts()
+	for _, name := range multi.Names() {
+		if name == "default" {
+			continue
+		}
+		m, err := multi.Get(name)
+		if err != nil {
+			continue
+		}
+		m.SetWatermark(cfg.MessageWatermark)
+		m.SetAuditMaxRows(cfg.AuditMaxRows)
+		m.SetWebhookDispatcher(wa.NewWebhookDispatcherWithEvents(cfg.WebhookURL, cfg.WebhookSecret, cfg.WebhookEvents))
+	}
+	if names := multi.Names(); len(names) > 1 {
+		log.Printf("multi akun aktif: %v", names)
 	}
 
 	if err := mgr.Start(); err != nil {
 		log.Printf("peringatan: gagal connect otomatis: %v", err)
 	}
 
-	srv := server.New(mgr, cfg)
+	srv := server.NewWithMulti(multi, cfg)
 	log.Printf("WA API berjalan di http://localhost:%s", cfg.Port)
 	if err := srv.Start(context.Background()); err != nil {
 		log.Fatalf("server berhenti: %v", err)

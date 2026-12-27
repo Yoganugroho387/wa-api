@@ -1,6 +1,8 @@
 # Build output
 /wa-api
 /wa-api.exe
+*.exe
+*.exe~
 /bin/
 /dist/
 

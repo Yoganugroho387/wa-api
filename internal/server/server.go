@@ -22,7 +22,8 @@ import (
 // Server membungkus HTTP server + dependency.
 type Server struct {
 	httpServer *http.Server
-	mgr        *wa.Manager
+	mgr        *wa.Manager // akun default (alias dari multi.Default())
+	multi      *wa.MultiManager
 	cfg        config.Config
 	keys       []apiKey
 	limiter    *rateLimiter
@@ -78,11 +79,17 @@ func ParseAPIKeys(raw string) []apiKey {
 // New membuat Server dengan route terdaftar.
 func New(mgr *wa.Manager, cfg config.Config) *Server {
 	cfg = config.ApplyDefaults(cfg)
-	if mgr != nil && mgr.WebhookDispatcher() == nil && cfg.WebhookURL != "" {
-		mgr.SetWebhookDispatcher(wa.NewWebhookDispatcher(cfg.WebhookURL, cfg.WebhookSecret))
-	}
+	multi := wa.NewMultiManagerFrom(mgr, cfg.DBPath)
+	applyConfigToManager(mgr, cfg)
+	return newServerWithMulti(multi, cfg)
+}
+
+// newServerWithMulti membuat Server dari MultiManager (multi-akun).
+func newServerWithMulti(multi *wa.MultiManager, cfg config.Config) *Server {
+	cfg = config.ApplyDefaults(cfg)
 	s := &Server{
-		mgr:     mgr,
+		mgr:     multi.Default(),
+		multi:   multi,
 		cfg:     cfg,
 		keys:    ParseAPIKeys(cfg.APIKeys),
 		limiter: newRateLimiter(cfg.RateLimitPerMin),
@@ -99,6 +106,27 @@ func New(mgr *wa.Manager, cfg config.Config) *Server {
 		IdleTimeout:       120 * time.Second,
 	}
 	return s
+}
+
+// NewWithMulti membuat Server yang melayani beberapa akun WhatsApp sekaligus.
+func NewWithMulti(multi *wa.MultiManager, cfg config.Config) *Server {
+	cfg = config.ApplyDefaults(cfg)
+	if multi != nil {
+		applyConfigToManager(multi.Default(), cfg)
+	}
+	return newServerWithMulti(multi, cfg)
+}
+
+// applyConfigToManager menerapkan konfigurasi runtime (watermark, audit, webhook) ke manager.
+func applyConfigToManager(mgr *wa.Manager, cfg config.Config) {
+	if mgr == nil {
+		return
+	}
+	mgr.SetWatermark(cfg.MessageWatermark)
+	mgr.SetAuditMaxRows(cfg.AuditMaxRows)
+	if mgr.WebhookDispatcher() == nil && cfg.WebhookURL != "" {
+		mgr.SetWebhookDispatcher(wa.NewWebhookDispatcherWithEvents(cfg.WebhookURL, cfg.WebhookSecret, cfg.WebhookEvents))
+	}
 }
 
 // Start menjalankan server dan menunggu sinyal shutdown (interrupt / SIGTERM).
@@ -118,11 +146,11 @@ func (s *Server) Start(ctx context.Context) error {
 		return err
 	case sig := <-sigCh:
 		logf("sinyal %s diterima, mematikan server dengan aman...", sig)
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return s.httpServer.Shutdown(shutdownCtx)
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return s.httpServer.Shutdown(shutdownCtx)
 	}
@@ -131,6 +159,11 @@ func (s *Server) Start(ctx context.Context) error {
 // Handler mengembalikan http.Handler utama (berguna untuk test).
 func (s *Server) Handler() http.Handler {
 	return s.httpServer.Handler
+}
+
+// MultiManager mengembalikan registry multi-akun.
+func (s *Server) MultiManager() *wa.MultiManager {
+	return s.multi
 }
 
 // maxBodyBytes mengembalikan batas ukuran body request.
@@ -201,6 +234,12 @@ func statusForError(err error) int {
 	case errors.Is(err, wa.ErrAlreadyLoggedIn):
 		return http.StatusConflict
 	case errors.Is(err, wa.ErrMessageNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, wa.ErrAccountNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, wa.ErrAuditNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, wa.ErrWebhookLogNotFound):
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest

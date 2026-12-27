@@ -44,17 +44,73 @@ type Manager struct {
 	startedAt time.Time
 	lastEvent time.Time
 
-	watermark string // teks penutup otomatis di setiap pesan terkirim (kosong = nonaktif)
-	events    *EventBuffer
-	webhook   *WebhookDispatcher
+	watermark   string // teks penutup otomatis di setiap pesan terkirim (kosong = nonaktif)
+	accountName string // nama akun (multi-akun); default "default"
+	events      *EventBuffer
+	webhook     *WebhookDispatcher
+
+	// State QR per akun (sebelumnya global; dipindah ke Manager agar multi-akun aman).
+	qrMu     sync.Mutex
+	activeQR *QRSession
+
+	// Batas jumlah baris audit_logs (0 = tanpa pemangkasan).
+	auditMaxRows int
+}
+
+// defaultAuditMaxRows adalah jumlah maksimal baris audit log default.
+const defaultAuditMaxRows = 5000
+
+// SetAuditMaxRows mengatur batas jumlah baris audit_logs (0 = tanpa pemangkasan).
+func (m *Manager) SetAuditMaxRows(n int) {
+	m.mu.Lock()
+	if n < 0 {
+		n = 0
+	}
+	m.auditMaxRows = n
+	m.mu.Unlock()
+}
+
+// stripWatermark menghapus footer watermark dari teks pesan (kebalikan applyWatermark).
+// Dipakai saat item antrean dimuat ulang dari database agar watermark tidak dobel.
+func (m *Manager) stripWatermark(text string) string {
+	m.mu.RLock()
+	wm := m.watermark
+	m.mu.RUnlock()
+	if wm == "" {
+		return text
+	}
+	if text == wm {
+		return ""
+	}
+	suffix := "\n\n" + wm
+	if strings.HasSuffix(text, suffix) {
+		return strings.TrimSuffix(text, suffix)
+	}
+	return text
+}
+
+// RecordEventForced menambahkan event ke buffer dan memaksa pengiriman ke webhook
+// tanpa melewati filter WEBHOOK_EVENTS (dipakai untuk endpoint uji webhook).
+func (m *Manager) RecordEventForced(typ, text string) Event {
+	ev := m.events.Add(typ, text)
+	if d := m.WebhookDispatcher(); d != nil {
+		d.EnqueueForce(ev)
+	}
+	return ev
 }
 
 // SetWebhookDispatcher memasang dispatcher webhook untuk event WhatsApp.
 // Jika nil, event hanya disimpan di buffer.
+// Dispatcher otomatis dihubungkan ke riwayat webhook (tabel webhook_logs) dan nama akun.
 func (m *Manager) SetWebhookDispatcher(d *WebhookDispatcher) {
 	m.mu.Lock()
 	m.webhook = d
+	account := m.accountName
 	m.mu.Unlock()
+	if d != nil {
+		d.SetStore(m)
+		d.SetAccount(account)
+	}
 }
 
 // WebhookDispatcher mengembalikan dispatcher webhook yang terpasang (bisa nil).
@@ -90,6 +146,26 @@ func (m *Manager) recordEvent(typ, text string) Event {
 		d.Enqueue(ev)
 	}
 	return ev
+}
+
+// AccountName mengembalikan nama akun manager (default "default").
+func (m *Manager) AccountName() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.accountName == "" {
+		return "default"
+	}
+	return m.accountName
+}
+
+// SetAccountName mengatur nama akun manager (dipakai di multi-akun & payload webhook).
+func (m *Manager) SetAccountName(name string) {
+	m.mu.Lock()
+	m.accountName = strings.TrimSpace(name)
+	m.mu.Unlock()
+	if d := m.WebhookDispatcher(); d != nil {
+		d.SetAccount(m.accountName)
+	}
 }
 
 // SetWatermark mengatur teks penutup otomatis untuk setiap pesan terkirim.
@@ -146,15 +222,21 @@ func NewManager(dbPath, _ string) (*Manager, error) {
 	client := whatsmeow.NewClient(device, logger)
 
 	m := &Manager{
-		container: container,
-		db:        db,
-		client:    client,
-		log:       logger,
-		state:     "disconnected",
-		startedAt: time.Now(),
-		events:    NewEventBuffer(200),
+		container:    container,
+		db:           db,
+		client:       client,
+		log:          logger,
+		state:        "disconnected",
+		startedAt:    time.Now(),
+		accountName:  "default",
+		events:       NewEventBuffer(200),
+		auditMaxRows: defaultAuditMaxRows,
 	}
 	if err := m.initMessageStore(); err != nil {
+		_ = container.Close()
+		return nil, err
+	}
+	if err := m.initAuditStore(); err != nil {
 		_ = container.Close()
 		return nil, err
 	}
@@ -163,10 +245,13 @@ func NewManager(dbPath, _ string) (*Manager, error) {
 	return m, nil
 }
 
-// Close memutus koneksi dan menutup database.
+// Close memutus koneksi, menghentikan antrean + webhook, dan menutup database.
 func (m *Manager) Close() {
 	if m.queue != nil {
 		m.queue.Stop()
+	}
+	if d := m.WebhookDispatcher(); d != nil {
+		d.Stop()
 	}
 	m.Disconnect()
 	if m.container != nil {
@@ -298,6 +383,7 @@ type QRResult struct {
 
 // Status adalah snapshot state sesi.
 type Status struct {
+	Account    string `json:"account,omitempty"`
 	LoggedIn   bool   `json:"logged_in"`
 	Connected  bool   `json:"connected"`
 	State      string `json:"state"`
@@ -323,6 +409,7 @@ func (m *Manager) GetStatus() Status {
 	m.mu.RUnlock()
 
 	st := Status{
+		Account:    m.AccountName(),
 		LoggedIn:   m.client.Store.ID != nil,
 		Connected:  m.client.IsConnected(),
 		State:      state,

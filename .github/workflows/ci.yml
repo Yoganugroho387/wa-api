@@ -1,0 +1,38 @@
+# WA API - HTTP API WhatsApp berbasis whatsmeow.
+# Dibuat oleh Yoganugroho387 - https://github.com/Yoganugroho387/wa-api
+#
+# CI: cek format, vet, test, dan build untuk setiap push / pull request.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Go test & build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          test -z "$(gofmt -l .)" || (echo "File belum gofmt:" && gofmt -l . && exit 1)
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Build
+        run: go build -trimpath -o /tmp/wa-api .

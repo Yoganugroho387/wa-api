@@ -13,9 +13,26 @@ import (
 	"wa-api/internal/wa"
 )
 
+// intQuery membaca query integer dengan fallback default.
+func intQuery(raw string, def int) int {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return def
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	return n
+}
+
 // ---- Aksi Pesan ----
 
 func (s *Server) handleSendReaction(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		To        string `json:"to"`
 		MessageID string `json:"message_id"`
@@ -33,7 +50,7 @@ func (s *Server) handleSendReaction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SendReaction(ctx, req.To, req.MessageID, emoji, req.Sender)
+	res, err := mgr.SendReaction(ctx, req.To, req.MessageID, emoji, req.Sender)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -42,6 +59,10 @@ func (s *Server) handleSendReaction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		To        string `json:"to"`
 		MessageID string `json:"message_id"`
@@ -53,7 +74,7 @@ func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.DeleteMessage(ctx, req.To, req.MessageID, req.Sender)
+	res, err := mgr.DeleteMessage(ctx, req.To, req.MessageID, req.Sender)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -62,6 +83,10 @@ func (s *Server) handleDeleteMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEditMessage(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		To        string `json:"to"`
 		MessageID string `json:"message_id"`
@@ -73,7 +98,7 @@ func (s *Server) handleEditMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.EditMessage(ctx, req.To, req.MessageID, req.Message)
+	res, err := mgr.EditMessage(ctx, req.To, req.MessageID, req.Message)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -82,6 +107,10 @@ func (s *Server) handleEditMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSendLocation(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		To        string  `json:"to"`
 		Latitude  float64 `json:"latitude"`
@@ -98,7 +127,7 @@ func (s *Server) handleSendLocation(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SendLocation(ctx, wa.LocationInput{
+	res, err := mgr.SendLocation(ctx, wa.LocationInput{
 		To:        req.To,
 		Latitude:  req.Latitude,
 		Longitude: req.Longitude,
@@ -116,6 +145,10 @@ func (s *Server) handleSendLocation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSendContact(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		To          string `json:"to"`
 		DisplayName string `json:"display_name"`
@@ -129,7 +162,7 @@ func (s *Server) handleSendContact(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SendContact(ctx, wa.ContactInput{
+	res, err := mgr.SendContact(ctx, wa.ContactInput{
 		To:          req.To,
 		DisplayName: req.DisplayName,
 		Phone:       req.Phone,
@@ -143,9 +176,98 @@ func (s *Server) handleSendContact(w http.ResponseWriter, r *http.Request) {
 	ok(w, res)
 }
 
+// handleSendRead mengirim read receipt (tanda sudah dibaca) untuk satu/lebih pesan.
+func (s *Server) handleSendRead(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		To        string   `json:"to"`
+		MessageID string   `json:"message_id"`
+		IDs       []string `json:"message_ids"`
+		Sender    string   `json:"sender"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ids := req.IDs
+	if len(ids) == 0 && strings.TrimSpace(req.MessageID) != "" {
+		ids = strings.Split(req.MessageID, ",")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.SendReadReceipt(ctx, req.To, ids, req.Sender)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// handleSendTyping mengirim status sedang mengetik / berhenti mengetik ke chat.
+func (s *Server) handleSendTyping(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		To    string `json:"to"`
+		State string `json:"state"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.SendTyping(ctx, req.To, req.State)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// handleSendPresence mengatur presence online/offline perangkat sendiri.
+func (s *Server) handleSendPresence(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Online *bool  `json:"online"`
+		State  string `json:"state"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	online := true
+	if req.Online != nil {
+		online = *req.Online
+	} else if strings.TrimSpace(req.State) != "" {
+		st := strings.ToLower(strings.TrimSpace(req.State))
+		online = st == "available" || st == "online"
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.SetOnline(ctx, online)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
 // ---- Manajemen Grup ----
 
 func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		Name         string   `json:"name"`
 		Participants []string `json:"participants"`
@@ -156,7 +278,7 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.CreateGroup(ctx, req.Name, req.Participants)
+	res, err := mgr.CreateGroup(ctx, req.Name, req.Participants)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -165,6 +287,10 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupInfo(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	jid := strings.TrimSpace(r.URL.Query().Get("jid"))
 	if jid == "" {
 		fail(w, http.StatusBadRequest, "query jid wajib diisi")
@@ -172,7 +298,7 @@ func (s *Server) handleGroupInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.GetGroupInfo(ctx, jid)
+	res, err := mgr.GetGroupInfo(ctx, jid)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -181,6 +307,10 @@ func (s *Server) handleGroupInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupParticipants(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID          string   `json:"jid"`
 		Action       string   `json:"action"`
@@ -192,7 +322,7 @@ func (s *Server) handleGroupParticipants(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	res, err := s.mgr.UpdateGroupParticipants(ctx, req.JID, req.Action, req.Participants)
+	res, err := mgr.UpdateGroupParticipants(ctx, req.JID, req.Action, req.Participants)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -201,6 +331,10 @@ func (s *Server) handleGroupParticipants(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleGroupName(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID  string `json:"jid"`
 		Name string `json:"name"`
@@ -211,7 +345,7 @@ func (s *Server) handleGroupName(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SetGroupName(ctx, req.JID, req.Name)
+	res, err := mgr.SetGroupName(ctx, req.JID, req.Name)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -220,6 +354,10 @@ func (s *Server) handleGroupName(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupTopic(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID   string `json:"jid"`
 		Topic string `json:"topic"`
@@ -230,7 +368,7 @@ func (s *Server) handleGroupTopic(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SetGroupTopic(ctx, req.JID, req.Topic)
+	res, err := mgr.SetGroupTopic(ctx, req.JID, req.Topic)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -239,6 +377,10 @@ func (s *Server) handleGroupTopic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupSettings(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID        string `json:"jid"`
 		IsLocked   *bool  `json:"is_locked"`
@@ -250,7 +392,7 @@ func (s *Server) handleGroupSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.SetGroupSettings(ctx, req.JID, req.IsLocked, req.IsAnnounce)
+	res, err := mgr.SetGroupSettings(ctx, req.JID, req.IsLocked, req.IsAnnounce)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -259,6 +401,10 @@ func (s *Server) handleGroupSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupPhoto(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID    string `json:"jid"`
 		URL    string `json:"url"`
@@ -270,7 +416,7 @@ func (s *Server) handleGroupPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	res, err := s.mgr.SetGroupPhoto(ctx, req.JID, req.URL, req.Base64)
+	res, err := mgr.SetGroupPhoto(ctx, req.JID, req.URL, req.Base64)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -279,6 +425,10 @@ func (s *Server) handleGroupPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupInviteLink(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID   string `json:"jid"`
 		Reset bool   `json:"reset"`
@@ -289,7 +439,7 @@ func (s *Server) handleGroupInviteLink(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.GetGroupInviteLink(ctx, req.JID, req.Reset)
+	res, err := mgr.GetGroupInviteLink(ctx, req.JID, req.Reset)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -298,6 +448,10 @@ func (s *Server) handleGroupInviteLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupJoin(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		Link string `json:"link"`
 	}
@@ -307,7 +461,7 @@ func (s *Server) handleGroupJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.JoinGroupWithLink(ctx, req.Link)
+	res, err := mgr.JoinGroupWithLink(ctx, req.Link)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -316,6 +470,10 @@ func (s *Server) handleGroupJoin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGroupLeave(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		JID string `json:"jid"`
 	}
@@ -325,7 +483,88 @@ func (s *Server) handleGroupLeave(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	res, err := s.mgr.LeaveGroup(ctx, req.JID)
+	res, err := mgr.LeaveGroup(ctx, req.JID)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// handleGroupRequests mengambil daftar permintaan join grup.
+func (s *Server) handleGroupRequests(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	jid := strings.TrimSpace(r.URL.Query().Get("jid"))
+	if jid == "" {
+		fail(w, http.StatusBadRequest, "query jid wajib diisi")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.GetGroupRequests(ctx, jid)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// handleUpdateGroupRequests menyetujui atau menolak permintaan join grup.
+func (s *Server) handleUpdateGroupRequests(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		JID          string   `json:"jid"`
+		Action       string   `json:"action"`
+		Participants []string `json:"participants"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	res, err := mgr.UpdateGroupRequests(ctx, req.JID, req.Action, req.Participants)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// handleGroupApprovalMode mengaktifkan/menonaktifkan persetujuan join grup.
+func (s *Server) handleGroupApprovalMode(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		JID      string `json:"jid"`
+		Enabled  *bool  `json:"enabled"`
+		Required *bool  `json:"required"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var on *bool
+	if req.Enabled != nil {
+		on = req.Enabled
+	} else {
+		on = req.Required
+	}
+	if on == nil {
+		fail(w, http.StatusBadRequest, "enabled (true/false) wajib diisi")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	res, err := mgr.SetGroupJoinApprovalMode(ctx, req.JID, *on)
 	if err != nil {
 		fail(w, statusForError(err), err.Error())
 		return
@@ -336,6 +575,10 @@ func (s *Server) handleGroupLeave(w http.ResponseWriter, r *http.Request) {
 // ---- Antrean & Riwayat Pesan ----
 
 func (s *Server) handleSendAsync(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	var req struct {
 		To      string `json:"to"`
 		Message string `json:"message"`
@@ -345,7 +588,7 @@ func (s *Server) handleSendAsync(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	res, err := s.mgr.SendAsync(req.To, req.Message, req.ReplyTo)
+	res, err := mgr.SendAsync(req.To, req.Message, req.ReplyTo)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -354,27 +597,54 @@ func (s *Server) handleSendAsync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleQueueStatus(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	ok(w, map[string]any{
-		"stats":   s.mgr.QueueStats(),
-		"pending": s.mgr.Queue().Pending(),
+		"stats":   mgr.QueueStats(),
+		"pending": mgr.Queue().Pending(),
 	})
 }
 
+// handleQueueRetry memasukkan kembali pesan failed ke antrean.
+// Body opsional: {"seq": 12} untuk satu pesan; kosong = semua failed.
+func (s *Server) handleQueueRetry(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	var req struct {
+		Seq int64 `json:"seq"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(r, &req); err != nil {
+			if !strings.Contains(err.Error(), "EOF") {
+				fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+	}
+	res, err := mgr.RetryQueue(req.Seq)
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, res)
+}
+
 func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	q := r.URL.Query()
-	limit := 50
-	if v := strings.TrimSpace(q.Get("limit")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			limit = n
-		}
+	limit := intQuery(q.Get("limit"), 50)
+	offset := intQuery(q.Get("offset"), 0)
+	if offset < 0 {
+		offset = 0
 	}
-	offset := 0
-	if v := strings.TrimSpace(q.Get("offset")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			offset = n
-		}
-	}
-	items, total := s.mgr.ListMessages(limit, offset, q.Get("status"), q.Get("batch_id"), q.Get("to"))
+	items, total := mgr.ListMessages(limit, offset, q.Get("status"), q.Get("batch_id"), q.Get("to"))
 	ok(w, map[string]any{
 		"total":  total,
 		"limit":  limit,
@@ -384,8 +654,12 @@ func (s *Server) handleListMessages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetMessage(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	msg, found := s.mgr.GetMessage(id)
+	msg, found := mgr.GetMessage(id)
 	if !found {
 		fail(w, statusForError(wa.ErrMessageNotFound), wa.ErrMessageNotFound.Error())
 		return
@@ -393,10 +667,76 @@ func (s *Server) handleGetMessage(w http.ResponseWriter, r *http.Request) {
 	ok(w, msg)
 }
 
-// ---- Riwayat & Status tambahan di root ----
+// ---- Audit Log ----
 
-// apiKeyPublic adalah representasi aman dari apiKey (tanpa token).
-type apiKeyPublic struct {
-	Name string `json:"name"`
-	Role string `json:"role"`
+// handleListLogs menampilkan audit log akses API.
+// Query: limit, offset, method, path, status, key, since.
+func (s *Server) handleListLogs(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	q := r.URL.Query()
+	limit := intQuery(q.Get("limit"), 50)
+	offset := intQuery(q.Get("offset"), 0)
+	if offset < 0 {
+		offset = 0
+	}
+	items, total := mgr.ListAuditLogs(wa.AuditFilter{
+		Limit:  limit,
+		Offset: offset,
+		Method: q.Get("method"),
+		Path:   q.Get("path"),
+		Status: intQuery(q.Get("status"), 0),
+		Key:    q.Get("key"),
+		Since:  q.Get("since"),
+	})
+	ok(w, map[string]any{
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+		"items":  items,
+	})
+}
+
+// handleGetLog menampilkan detail satu baris audit log berdasarkan seq.
+func (s *Server) handleGetLog(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	seq, okParse := parseSeqString(r.PathValue("id"))
+	if !okParse {
+		fail(w, http.StatusBadRequest, "id audit log tidak valid")
+		return
+	}
+	item, found := mgr.GetAuditLog(seq)
+	if !found {
+		fail(w, statusForError(wa.ErrAuditNotFound), wa.ErrAuditNotFound.Error())
+		return
+	}
+	ok(w, item)
+}
+
+// handleClearLogs menghapus semua audit log.
+func (s *Server) handleClearLogs(w http.ResponseWriter, r *http.Request) {
+	mgr := s.managerForRequest(w, r)
+	if mgr == nil {
+		return
+	}
+	n, err := mgr.ClearAuditLogs()
+	if err != nil {
+		fail(w, statusForError(err), err.Error())
+		return
+	}
+	ok(w, map[string]any{"deleted": n})
+}
+
+// parseSeqString mem-parse id numerik positif.
+func parseSeqString(raw string) (int64, bool) {
+	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
