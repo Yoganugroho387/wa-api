@@ -5,7 +5,9 @@ package server
 
 import (
 	"crypto/subtle"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,11 +34,86 @@ func (s *Server) corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// authMiddleware memeriksa API token (jika API_TOKEN diset).
+// extractToken membaca API token dari header X-API-Key atau Authorization: Bearer.
+func extractToken(r *http.Request) string {
+	token := r.Header.Get("X-API-Key")
+	if token == "" {
+		auth := r.Header.Get("Authorization")
+		if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+			token = strings.TrimSpace(auth[7:])
+		}
+	}
+	return token
+}
+
+// rateLimitKey memilih kunci rate limit: token API bila ada, selain itu IP klien.
+func rateLimitKey(r *http.Request) string {
+	if tok := extractToken(r); tok != "" {
+		return "token:" + tok
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return "ip:" + host
+}
+
+// rateLimitMiddleware membatasi jumlah request per menit per token/IP.
+// Nonaktif bila RATE_LIMIT_PER_MIN kosong/0.
+func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.limiter == nil || s.limiter.Limit() <= 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		allowed, remaining, resetAt := s.limiter.Allow(rateLimitKey(r))
+		w.Header().Set("X-RateLimit-Limit", strconv.Itoa(s.limiter.Limit()))
+		if remaining >= 0 {
+			w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+		}
+		if !resetAt.IsZero() {
+			w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(resetAt.Unix(), 10))
+		}
+		if !allowed {
+			retryAfter := int(time.Until(resetAt).Seconds())
+			if retryAfter < 1 {
+				retryAfter = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+			fail(w, http.StatusTooManyRequests, "rate limit tercapai, coba lagi dalam "+strconv.Itoa(retryAfter)+" detik")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// apiKey adalah satu token API terdaftar beserta nama dan perannya.
+type apiKey struct {
+	Name string
+	Role string
+	Key  string
+}
+
+// roleAllows menentukan hak akses per role.
+// admin / sender = semua method; readonly / read / viewer = hanya GET/HEAD/OPTIONS.
+func roleAllows(role, method string) bool {
+	switch role {
+	case "admin", "":
+		return true
+	case "sender":
+		return true
+	case "readonly", "read", "viewer":
+		return method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions
+	default:
+		return false
+	}
+}
+
+// authMiddleware memeriksa API token (API_TOKEN / API_KEYS).
 // Endpoint publik: /, /health, /docs, /openapi.json, dan aset /swagger-ui/*.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.cfg.APIToken == "" {
+		if len(s.keys) == 0 && s.cfg.APIToken == "" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -47,16 +124,46 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		token := r.Header.Get("X-API-Key")
+		token := extractToken(r)
 		if token == "" {
-			auth := r.Header.Get("Authorization")
-			if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-				token = strings.TrimSpace(auth[7:])
-			}
-		}
-		if subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.APIToken)) != 1 {
 			fail(w, http.StatusUnauthorized, "API token tidak valid (kirim header X-API-Key atau Authorization: Bearer <token>)")
 			return
+		}
+
+		matched := false
+		role := "admin"
+		for _, k := range s.keys {
+			if subtle.ConstantTimeCompare([]byte(token), []byte(k.Key)) == 1 {
+				matched = true
+				role = k.Role
+				break
+			}
+		}
+		if !matched && s.cfg.APIToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(s.cfg.APIToken)) == 1 {
+			matched = true
+			role = "admin"
+		}
+		if !matched {
+			fail(w, http.StatusUnauthorized, "API token tidak valid (kirim header X-API-Key atau Authorization: Bearer <token>)")
+			return
+		}
+		if !roleAllows(role, r.Method) {
+			fail(w, http.StatusForbidden, "token dengan role "+role+" tidak boleh mengakses "+r.Method+" "+p)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// bodyLimitMiddleware membatasi ukuran body request (default 32 MB, atur lewat MAX_BODY_MB).
+func (s *Server) bodyLimitMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength > s.maxBodyBytes() {
+			fail(w, http.StatusRequestEntityTooLarge, "ukuran body melebihi batas "+formatBytes(s.maxBodyBytes()))
+			return
+		}
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes())
 		}
 		next.ServeHTTP(w, r)
 	})

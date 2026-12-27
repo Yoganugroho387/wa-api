@@ -14,14 +14,19 @@ Repository: https://github.com/Yoganugroho387/wa-api
 - Kirim media lengkap: gambar, video, audio, dokumen (dari URL atau base64)
 - Reply (quote) pesan lewat field `reply_to`
 - Kirim pesan massal (bulk) dengan jeda
+- Kirim pesan teks secara async lewat antrean (in-memory queue + persist status di SQLite)
+- Riwayat pesan keluar di SQLite (status pending/sent/failed, receipt delivered/read/played, filter, pagination)
+- Aksi pesan: reaction emoji, hapus (revoke), edit, lokasi, kontak (vCard)
 - Cek nomor terdaftar di WhatsApp
-- Daftar grup yang diikuti
+- Daftar grup dan manajemen grup: buat grup, info grup + peserta, tambah/keluarkan/promote/demote anggota, ubah nama/deskripsi/pengaturan/foto, link undangan, join via link, keluar grup
 - Ambil foto profil dan info user
 - Buffer event terbaru (pesan masuk, status delivered/read, QR, logout)
 - Webhook event real-time (POST JSON ke `WEBHOOK_URL`, signature HMAC SHA-256 opsional, retry otomatis)
 - Dokumentasi interaktif dengan Swagger UI di `/docs` (spec OpenAPI di `/openapi.json`, aset di-embed jadi tidak butuh internet)
 - Watermark / branding (nama & pembuat di API, docs, header response, dan footer pesan WhatsApp)
-- Autentikasi opsional dengan `API_TOKEN`
+- Autentikasi opsional dengan `API_TOKEN`, multiple API key dengan role (`API_KEYS`: admin / sender / readonly)
+- Rate limit per menit (`RATE_LIMIT_PER_MIN`) dan batas ukuran body (`MAX_BODY_MB`)
+- Graceful shutdown (SIGINT / SIGTERM)
 - Sesi tersimpan di SQLite, tanpa CGO (tidak butuh GCC)
 
 ## Daftar Endpoint
@@ -75,13 +80,38 @@ Field opsional untuk membalas (reply) pesan di `send/text`, `send/image`, dan `s
 | POST | `/api/send/bulk` | `{"to":["62812...","62813..."],"message":"Halo","delay_ms":1500}` | Kirim teks massal, maks 100 tujuan, jeda default 1500 ms. Bisa juga `{"items":[{"to":"...","message":"..."}]}` |
 | POST | `/api/check` | `{"phones":["6281234567890"]}` | Cek nomor di WhatsApp |
 
+### Aksi Pesan
+
+| Method | Endpoint | Body | Deskripsi |
+|--------|----------|------|-----------|
+| POST | `/api/send/reaction` | `{"to":"62812...","message_id":"3EB0...","emoji":"👍"}` | Reaction emoji (`emoji:""` = hapus reaksi). `sender` opsional untuk pesan orang lain di grup |
+| POST | `/api/send/delete` | `{"to":"62812...","message_id":"3EB0..."}` | Hapus (revoke) pesan sendiri; admin grup bisa isi `sender` untuk hapus pesan orang lain |
+| POST | `/api/send/edit` | `{"to":"62812...","message_id":"3EB0...","message":"Isi baru"}` | Edit pesan teks yang sudah dikirim sendiri |
+| POST | `/api/send/location` | `{"to":"62812...","latitude":-6.2088,"longitude":106.8456,"name":"Monas","address":"Jakarta"}` | Kirim lokasi |
+| POST | `/api/send/contact` | `{"to":"62812...","display_name":"Budi","phone":"6289876543210"}` | Kirim kontak (vCard dibuat otomatis; bisa juga isi `vcard` mentah) |
+
 ### Kontak dan Grup
 
 | Method | Endpoint | Query | Deskripsi |
 |--------|----------|-------|------------|
 | GET | `/api/groups` | - | Daftar grup |
+| GET | `/api/groups/info` | `jid=120363...@g.us` | Detail grup + daftar peserta |
 | GET | `/api/profile-picture` | `jid=62812...&preview=true` | URL foto profil |
 | GET | `/api/user-info` | `jid=62812...` | Info user |
+
+### Manajemen Grup
+
+| Method | Endpoint | Body | Deskripsi |
+|--------|----------|------|-----------|
+| POST | `/api/groups/create` | `{"name":"Grup Baru","participants":["62812...","62813..."]}` | Buat grup baru (nama maks 25 karakter) |
+| POST | `/api/groups/participants` | `{"jid":"120363...@g.us","action":"add","participants":["62812..."]}` | Ubah peserta: `action` = `add` / `remove` / `promote` / `demote` |
+| POST | `/api/groups/name` | `{"jid":"120363...@g.us","name":"Nama Baru"}` | Ubah nama grup |
+| POST | `/api/groups/topic` | `{"jid":"120363...@g.us","topic":"Deskripsi"}` | Ubah deskripsi/topik grup |
+| POST | `/api/groups/settings` | `{"jid":"120363...@g.us","is_locked":true,"is_announce":false}` | Ubah pengaturan grup (is_locked / is_announce) |
+| POST | `/api/groups/photo` | `{"jid":"120363...@g.us","url":"https://.../logo.png"}` | Ubah foto grup (`url` atau `base64`; kosongkan keduanya untuk hapus) |
+| POST | `/api/groups/invite-link` | `{"jid":"120363...@g.us","reset":false}` | Ambil / reset link undangan grup |
+| POST | `/api/groups/join` | `{"link":"https://chat.whatsapp.com/..."}` | Join grup lewat link undangan |
+| POST | `/api/groups/leave` | `{"jid":"120363...@g.us"}` | Keluar dari grup |
 
 ### Event
 
@@ -90,6 +120,34 @@ Field opsional untuk membalas (reply) pesan di `send/text`, `send/image`, dan `s
 | GET | `/api/events` | Event terbaru, maksimal 200 item (termasuk `receipt` untuk status delivered/read) |
 | GET | `/api/webhook` | Status webhook: aktif/nonaktif, URL, signed, antrean, terkirim, gagal, retry, dibuang |
 | POST | `/api/webhook/test` | Kirim satu event percobaan (`type: "test"`) ke webhook |
+
+### Antrean dan Riwayat Pesan
+
+| Method | Endpoint | Body / Query | Deskripsi |
+|--------|----------|---------------|-----------|
+| POST | `/api/send/async` | `{"to":"62812...","message":"Halo","reply_to":"opsional"}` | Masukkan pesan teks ke antrean background (jeda default 1500 ms), response langsung `pending` |
+| GET | `/api/queue` | - | Status antrean: `stats` (running, buffered, processed, sent, failed, last_error, started_at) + `pending` |
+| GET | `/api/messages` | `limit=50&offset=0&status=sent&batch_id=...&to=62812...` | Riwayat pesan keluar dari SQLite (terbaru dulu) |
+| GET | `/api/messages/{id}` | - | Detail satu pesan berdasarkan ID pesan WhatsApp atau `seq` |
+
+Field penting di riwayat pesan:
+
+| Field | Deskripsi |
+|-------|-----------|
+| `seq` | Nomor urut (primary key) |
+| `id` | ID pesan WhatsApp (field `id` dari response kirim) |
+| `to` / `to_jid` | Tujuan input / JID hasil resolve |
+| `type` | `text`, `image`, `video`, `audio`, `document`, `reaction`, `edit`, `location`, `contact` |
+| `content` | Isi teks/caption/emoji/lokasi |
+| `status` | `pending` (antrean) / `sent` / `failed` |
+| `error` | Pesan error bila gagal |
+| `reply_to` | ID pesan yang dikutip (reply) |
+| `batch_id` | ID batch untuk pesan bulk (dikembalikan oleh `/api/send/bulk`) |
+| `receipt` | `delivered` / `read` / `played` (diupdate otomatis dari event receipt WhatsApp) |
+| `receipt_at` | Waktu receipt terakhir |
+| `created_at` / `sent_at` | Waktu dibuat / terkirim (RFC3339) |
+
+Semua pesan yang dikirim lewat `/api/send/text`, `/api/send/image`, `/api/send/media`, `/api/send/bulk`, `/api/send/async`, dan aksi pesan otomatis tercatat di tabel `messages` pada database yang sama (`DB_PATH`).
 
 ## Webhook Event
 
@@ -136,6 +194,9 @@ $sig = "sha256=" + ([BitConverter]::ToString($h.ComputeHash($body)) -replace '-'
 | `PORT` | `8080` | Port HTTP server |
 | `DB_PATH` | `data/wa.db` | Lokasi database SQLite |
 | `API_TOKEN` | kosong | Jika diisi, endpoint wajib header `X-API-Key` atau `Authorization: Bearer` |
+| `API_KEYS` | kosong | Multiple API key dengan role, format `nama:token:role,nama2:token2:role2`. Role: `admin` (semua akses), `sender` (semua akses kirim), `readonly` (hanya GET). Bisa dipakai bersamaan dengan `API_TOKEN` |
+| `MAX_BODY_MB` | `32` | Batas ukuran body request dalam MB (response 413 bila melebihi) |
+| `RATE_LIMIT_PER_MIN` | `0` | Batas request per menit per token/IP. `0` / kosong = nonaktif. Response 429 + header `Retry-After` |
 | `APP_NAME` | `WA API` | Nama aplikasi untuk branding |
 | `APP_AUTHOR` | `Yoganugroho387` | Nama pembuat untuk watermark |
 | `REPO_URL` | `https://github.com/Yoganugroho387/wa-api` | Link repository di `/` dan `/docs` |
@@ -275,17 +336,24 @@ wa-api/
       messages.go          kirim teks, bulk, cek nomor, grup, profil
       media.go             kirim gambar/video/audio/dokumen (URL/base64)
       reply.go             context info untuk reply pesan
+      actions.go           reaction, hapus, edit, lokasi, kontak (vCard)
+      groups.go            manajemen grup (buat, peserta, nama, topik, setting, foto, link, join, leave)
+      queue.go             antrean async pesan teks (worker + jeda)
+      store.go             tabel messages: riwayat pesan, status, receipt
       events.go            buffer event terbaru
       webhook.go           pengiriman webhook event (antrean, HMAC, retry)
       webhook_test.go
+      features_test.go
       events_test.go
       manager_test.go
       media_test.go
       watermark_test.go
     server/
       server.go            setup HTTP server dan helper response
-      middleware.go        CORS, auth, logging
+      middleware.go        CORS, auth (API_TOKEN/API_KEYS + role), rate limit, body limit, logging
+      ratelimit.go        rate limiter fixed-window per token/IP
       routes.go            semua route endpoint, Swagger UI, spec OpenAPI
+      routes_actions.go    handler aksi pesan, manajemen grup, antrean & riwayat
       docs.go              halaman /docs (Swagger UI) + embed aset
       openapi.go           spesifikasi OpenAPI 3.0 (/openapi.json)
       swaggerui/           aset Swagger UI 5.36.0 (swagger-ui-dist, Apache-2.0)
@@ -300,5 +368,47 @@ go test ./...
 
 ## Keamanan
 
-- Isi `API_TOKEN` jika API diakses dari luar localhost.
+- Isi `API_TOKEN` atau `API_KEYS` jika API diakses dari luar localhost.
+- `API_KEYS` mendukung role: `admin`, `sender`, `readonly` (hanya GET).
+- `RATE_LIMIT_PER_MIN` membatasi request per menit per token/IP (response 429 + header `Retry-After`).
+- `MAX_BODY_MB` membatasi ukuran body request (response 413 bila melebihi).
+- Server melakukan graceful shutdown saat menerima sinyal interrupt / SIGTERM.
 - whatsmeow bukan library resmi WhatsApp, gunakan dengan bijak.
+
+## Contoh Fitur Baru
+
+Kirim teks async (antrean):
+
+```bash
+curl -X POST http://localhost:8080/api/send/async \
+  -H "Content-Type: application/json" \
+  -d '{"to":"6281234567890","message":"Halo dari antrean"}'
+```
+
+Lihat riwayat pesan:
+
+```bash
+curl "http://localhost:8080/api/messages?limit=10&status=sent"
+```
+
+Reaction ke pesan:
+
+```bash
+curl -X POST http://localhost:8080/api/send/reaction \
+  -H "Content-Type: application/json" \
+  -d '{"to":"6281234567890","message_id":"3EB0940AF6694E43A1F0BB","emoji":"👍"}'
+```
+
+Kelola peserta grup:
+
+```bash
+curl -X POST http://localhost:8080/api/groups/participants \
+  -H "Content-Type: application/json" \
+  -d '{"jid":"120363012345678901@g.us","action":"add","participants":["6281234567890"]}'
+```
+
+Gunakan API key dengan role readonly (hanya GET):
+
+```powershell
+curl.exe -H "X-API-Key: tokRead456" http://localhost:8080/api/status
+```

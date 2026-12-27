@@ -32,6 +32,10 @@ type Config struct {
 
 	WebhookURL    string // WEBHOOK_URL (kosong = webhook nonaktif)
 	WebhookSecret string // WEBHOOK_SECRET (opsional, untuk signature HMAC SHA-256)
+
+	MaxBodyBytes    int64  // MAX_BODY_MB (default 32 MB)
+	RateLimitPerMin int    // RATE_LIMIT_PER_MIN (default 0 = nonaktif)
+	APIKeys         string // API_KEYS (opsional, format "nama:token:role,nama:token:role")
 }
 
 // Load membaca konfigurasi dari environment dengan default yang aman untuk lokal.
@@ -68,6 +72,9 @@ func Load() Config {
 		MessageWatermark: messageWatermarkFromEnv(),
 		WebhookURL:       strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
 		WebhookSecret:    strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
+		MaxBodyBytes:     maxBodyBytesFromEnv(),
+		RateLimitPerMin:  rateLimitFromEnv(),
+		APIKeys:          strings.TrimSpace(os.Getenv("API_KEYS")),
 	})
 }
 
@@ -87,6 +94,44 @@ func messageWatermarkFromEnv() string {
 	}
 }
 
+// DefaultMaxBodyBytes adalah batas ukuran body request default (32 MB).
+const DefaultMaxBodyBytes int64 = 32 << 20
+
+// maxBodyBytesFromEnv membaca MAX_BODY_MB (dalam MB). Kosong/0 = default 32 MB.
+func maxBodyBytesFromEnv() int64 {
+	raw := strings.TrimSpace(os.Getenv("MAX_BODY_MB"))
+	if raw == "" {
+		return DefaultMaxBodyBytes
+	}
+	var mb int64
+	for _, ch := range raw {
+		if ch < '0' || ch > '9' {
+			return DefaultMaxBodyBytes
+		}
+		mb = mb*10 + int64(ch-'0')
+	}
+	if mb <= 0 {
+		return DefaultMaxBodyBytes
+	}
+	return mb << 20
+}
+
+// rateLimitFromEnv membaca RATE_LIMIT_PER_MIN. Kosong/0 = nonaktif.
+func rateLimitFromEnv() int {
+	raw := strings.TrimSpace(os.Getenv("RATE_LIMIT_PER_MIN"))
+	if raw == "" {
+		return 0
+	}
+	n := 0
+	for _, ch := range raw {
+		if ch < '0' || ch > '9' {
+			return 0
+		}
+		n = n*10 + int(ch-'0')
+	}
+	return n
+}
+
 // ApplyDefaults mengisi field branding yang kosong dengan nilai default.
 // MessageWatermark tidak diisi otomatis di sini karena kosong berarti nonaktif.
 func ApplyDefaults(c Config) Config {
@@ -98,6 +143,9 @@ func ApplyDefaults(c Config) Config {
 	}
 	if strings.TrimSpace(c.RepoURL) == "" {
 		c.RepoURL = RepoURLDefault
+	}
+	if c.MaxBodyBytes <= 0 {
+		c.MaxBodyBytes = DefaultMaxBodyBytes
 	}
 	return c
 }

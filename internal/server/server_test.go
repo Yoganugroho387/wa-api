@@ -328,20 +328,36 @@ func TestOpenAPISpec(t *testing.T) {
 		"/", "/health", "/docs", "/openapi.json",
 		"/api/status", "/api/connect", "/api/disconnect", "/api/login/qr", "/api/qr", "/api/qr.png", "/api/login/pair", "/api/logout",
 		"/api/send/text", "/api/send/image", "/api/send/media", "/api/send/bulk", "/api/check",
-		"/api/groups", "/api/profile-picture", "/api/user-info", "/api/events",
+		"/api/groups", "/api/groups/create", "/api/groups/info", "/api/groups/participants",
+		"/api/groups/name", "/api/groups/topic", "/api/groups/settings", "/api/groups/photo",
+		"/api/groups/invite-link", "/api/groups/join", "/api/groups/leave",
+		"/api/profile-picture", "/api/user-info", "/api/events",
 		"/api/webhook", "/api/webhook/test",
+		"/api/send/reaction", "/api/send/delete", "/api/send/edit", "/api/send/location", "/api/send/contact",
+		"/api/send/async", "/api/queue", "/api/messages", "/api/messages/{id}",
 	}
 	for _, p := range wantPaths {
 		if len(spec.Paths[p]) == 0 {
 			t.Fatalf("spec tidak memuat path %q", p)
 		}
 	}
-	for _, p := range []string{"/api/send/media", "/api/send/bulk", "/api/send/image", "/api/send/text"} {
+	for _, p := range []string{"/api/send/media", "/api/send/bulk", "/api/send/image", "/api/send/text",
+		"/api/send/reaction", "/api/send/delete", "/api/send/edit", "/api/send/location", "/api/send/contact",
+		"/api/send/async", "/api/groups/create", "/api/groups/participants",
+		"/api/groups/name", "/api/groups/topic", "/api/groups/settings", "/api/groups/photo",
+		"/api/groups/invite-link", "/api/groups/join", "/api/groups/leave"} {
 		if _, ok := spec.Paths[p]["post"]; !ok {
 			t.Fatalf("spec tidak memuat POST %q", p)
 		}
 	}
-	for _, field := range []string{"image_base64", "reply_to", "reply_participant", "base64", "mime_type", "delay_ms"} {
+	for _, p := range []string{"/api/groups/info", "/api/queue", "/api/messages", "/api/messages/{id}"} {
+		if _, ok := spec.Paths[p]["get"]; !ok {
+			t.Fatalf("spec tidak memuat GET %q", p)
+		}
+	}
+	for _, field := range []string{"image_base64", "reply_to", "reply_participant", "base64", "mime_type", "delay_ms",
+		"emoji", "message_id", "display_name", "participants", "batch_id", "receipt", "is_locked", "is_announce",
+		"Forbidden", "TooManyRequests", "PayloadTooLarge"} {
 		if !strings.Contains(rec.Body.String(), `"`+field+`"`) {
 			t.Fatalf("spec tidak memuat field %q", field)
 		}

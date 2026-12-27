@@ -218,9 +218,6 @@ func loadMedia(ctx context.Context, srcURL, srcBase64, filename, mimeHint string
 
 // SendMedia mengirim media (gambar, video, audio, dokumen) dari URL atau base64.
 func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any, error) {
-	if !m.client.IsConnected() {
-		return nil, ErrNotLoggedIn
-	}
 	mediaType, err := normalizeMediaType(in.Type)
 	if err != nil {
 		return nil, err
@@ -228,6 +225,9 @@ func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any,
 	jid, err := parseJID(in.To)
 	if err != nil {
 		return nil, err
+	}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
 	}
 
 	payload, err := loadMedia(ctx, in.URL, in.Base64, in.Filename, in.MimeType, mediaType == "image")
@@ -314,6 +314,11 @@ func (m *Manager) SendMedia(ctx context.Context, in MediaInput) (map[string]any,
 	if err != nil {
 		return nil, fmt.Errorf("gagal mengirim media: %w", err)
 	}
+	replyTo := ""
+	if in.Reply != nil {
+		replyTo = in.Reply.MessageID
+	}
+	m.recordSent(in.To, jid.String(), mediaType, caption, replyTo, "", string(resp.ID), resp.Timestamp)
 	out := map[string]any{
 		"to":        jid.String(),
 		"type":      mediaType,

@@ -18,22 +18,28 @@ import (
 // SendText mengirim pesan teks ke nomor/JID tujuan (termasuk JID grup ...@g.us).
 // reply opsional untuk membalas (quote) pesan tertentu.
 func (m *Manager) SendText(ctx context.Context, to, text string, reply *ReplyInfo) (map[string]any, error) {
-	if !m.client.IsConnected() {
-		return nil, ErrNotLoggedIn
-	}
+	return m.sendText(ctx, to, text, reply, "", 0)
+}
+
+// sendText adalah implementasi SendText dengan batchID opsional untuk riwayat bulk
+// dan pendingSeq (seq baris antrean yang sudah ada di database; 0 = insert baris baru).
+func (m *Manager) sendText(ctx context.Context, to, text string, reply *ReplyInfo, batchID string, pendingSeq int64) (map[string]any, error) {
 	if text == "" {
 		return nil, errors.New("pesan (message) wajib diisi")
 	}
-	text = m.applyWatermark(text)
+	content := m.applyWatermark(text)
 	jid, err := parseJID(to)
 	if err != nil {
 		return nil, err
 	}
-	msg := &waE2E.Message{Conversation: proto.String(text)}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	msg := &waE2E.Message{Conversation: proto.String(content)}
 	if ci := reply.contextInfo(); ci != nil {
 		msg = &waE2E.Message{
 			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-				Text:        proto.String(text),
+				Text:        proto.String(content),
 				ContextInfo: ci,
 			},
 		}
@@ -41,6 +47,16 @@ func (m *Manager) SendText(ctx context.Context, to, text string, reply *ReplyInf
 	resp, err := m.client.SendMessage(ctx, jid, msg)
 	if err != nil {
 		return nil, fmt.Errorf("gagal mengirim pesan: %w", err)
+	}
+	replyTo := ""
+	if reply != nil {
+		replyTo = reply.MessageID
+	}
+	if pendingSeq > 0 {
+		// Baris antrean sudah ada (status pending): cukup update, jangan insert ganda.
+		m.markMessageSent(pendingSeq, string(resp.ID), jid.String(), "")
+	} else {
+		m.recordSent(to, jid.String(), "text", content, replyTo, batchID, string(resp.ID), resp.Timestamp)
 	}
 	out := map[string]any{
 		"to":        jid.String(),
@@ -75,6 +91,7 @@ func (m *Manager) SendBulk(ctx context.Context, items []BulkItem, delay time.Dur
 		delay = 0
 	}
 
+	batchID := newBatchID()
 	results := make([]map[string]any, 0, len(items))
 	sent, failed := 0, 0
 	for i, it := range items {
@@ -86,7 +103,7 @@ func (m *Manager) SendBulk(ctx context.Context, items []BulkItem, delay time.Dur
 			}
 		}
 		itemCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		res, err := m.SendText(itemCtx, it.To, it.Message, nil)
+		res, err := m.sendText(itemCtx, it.To, it.Message, nil, batchID, 0)
 		cancel()
 
 		entry := map[string]any{"to": it.To}
@@ -94,6 +111,7 @@ func (m *Manager) SendBulk(ctx context.Context, items []BulkItem, delay time.Dur
 			failed++
 			entry["ok"] = false
 			entry["error"] = err.Error()
+			m.recordFailed(it.To, "", "text", m.applyWatermark(it.Message), "", batchID, err.Error())
 		} else {
 			sent++
 			entry["ok"] = true
@@ -103,10 +121,11 @@ func (m *Manager) SendBulk(ctx context.Context, items []BulkItem, delay time.Dur
 		results = append(results, entry)
 	}
 	return map[string]any{
-		"total":   len(items),
-		"sent":    sent,
-		"failed":  failed,
-		"results": results,
+		"total":    len(items),
+		"sent":     sent,
+		"failed":   failed,
+		"batch_id": batchID,
+		"results":  results,
 	}, nil
 }
 

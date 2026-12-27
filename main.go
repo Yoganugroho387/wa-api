@@ -21,6 +21,10 @@ func main() {
 	}
 	defer mgr.Close()
 	mgr.SetWatermark(cfg.MessageWatermark)
+	mgr.SetWebhookDispatcher(wa.NewWebhookDispatcher(cfg.WebhookURL, cfg.WebhookSecret))
+	if cfg.WebhookURL != "" {
+		log.Printf("webhook aktif: %s", cfg.WebhookURL)
+	}
 
 	if err := mgr.Start(); err != nil {
 		log.Printf("peringatan: gagal connect otomatis: %v", err)

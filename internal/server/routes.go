@@ -46,8 +46,25 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/send/bulk", s.handleSendBulk)
 	mux.HandleFunc("POST /api/check", s.handleCheckNumbers)
 
+	// ---- Aksi Pesan ----
+	mux.HandleFunc("POST /api/send/reaction", s.handleSendReaction)
+	mux.HandleFunc("POST /api/send/delete", s.handleDeleteMessage)
+	mux.HandleFunc("POST /api/send/edit", s.handleEditMessage)
+	mux.HandleFunc("POST /api/send/location", s.handleSendLocation)
+	mux.HandleFunc("POST /api/send/contact", s.handleSendContact)
+
 	// ---- Kontak & Grup ----
 	mux.HandleFunc("GET /api/groups", s.handleGroups)
+	mux.HandleFunc("POST /api/groups/create", s.handleCreateGroup)
+	mux.HandleFunc("GET /api/groups/info", s.handleGroupInfo)
+	mux.HandleFunc("POST /api/groups/participants", s.handleGroupParticipants)
+	mux.HandleFunc("POST /api/groups/name", s.handleGroupName)
+	mux.HandleFunc("POST /api/groups/topic", s.handleGroupTopic)
+	mux.HandleFunc("POST /api/groups/settings", s.handleGroupSettings)
+	mux.HandleFunc("POST /api/groups/photo", s.handleGroupPhoto)
+	mux.HandleFunc("POST /api/groups/invite-link", s.handleGroupInviteLink)
+	mux.HandleFunc("POST /api/groups/join", s.handleGroupJoin)
+	mux.HandleFunc("POST /api/groups/leave", s.handleGroupLeave)
 	mux.HandleFunc("GET /api/profile-picture", s.handleProfilePicture)
 	mux.HandleFunc("GET /api/user-info", s.handleUserInfo)
 
@@ -55,6 +72,12 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/webhook", s.handleWebhookStatus)
 	mux.HandleFunc("POST /api/webhook/test", s.handleWebhookTest)
+
+	// ---- Antrean & Riwayat Pesan ----
+	mux.HandleFunc("POST /api/send/async", s.handleSendAsync)
+	mux.HandleFunc("GET /api/queue", s.handleQueueStatus)
+	mux.HandleFunc("GET /api/messages", s.handleListMessages)
+	mux.HandleFunc("GET /api/messages/{id}", s.handleGetMessage)
 }
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +88,12 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		"repo":      s.cfg.RepoURL,
 		"version":   "1.0.0",
 		"docs":      "/docs",
+		"features": []string{
+			"send_text", "send_image", "send_media", "send_bulk", "send_reply",
+			"send_reaction", "send_delete", "send_edit", "send_location", "send_contact",
+			"send_async", "message_queue", "message_history",
+			"groups_management", "webhook_events", "rate_limit", "api_keys",
+		},
 	})
 }
 

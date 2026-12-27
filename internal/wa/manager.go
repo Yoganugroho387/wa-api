@@ -29,8 +29,10 @@ var ErrNotLoggedIn = errors.New("whatsapp belum login / belum terhubung")
 // Manager membungkus satu sesi whatsmeow (SQLite) beserta state runtime.
 type Manager struct {
 	container *sqlstore.Container
+	db        *sql.DB
 	client    *whatsmeow.Client
 	log       waLog.Logger
+	queue     *MessageQueue
 
 	mu        sync.RWMutex
 	state     string // disconnected | connecting | qr | pair | connected | logged_out
@@ -145,18 +147,27 @@ func NewManager(dbPath, _ string) (*Manager, error) {
 
 	m := &Manager{
 		container: container,
+		db:        db,
 		client:    client,
 		log:       logger,
 		state:     "disconnected",
 		startedAt: time.Now(),
 		events:    NewEventBuffer(200),
 	}
+	if err := m.initMessageStore(); err != nil {
+		_ = container.Close()
+		return nil, err
+	}
+	m.queue = newMessageQueue(m)
 	m.attachHandlers()
 	return m, nil
 }
 
 // Close memutus koneksi dan menutup database.
 func (m *Manager) Close() {
+	if m.queue != nil {
+		m.queue.Stop()
+	}
 	m.Disconnect()
 	if m.container != nil {
 		_ = m.container.Close()
@@ -214,6 +225,7 @@ func (m *Manager) onReceipt(v *events.Receipt) {
 	if v.IsGroup && !v.Sender.IsEmpty() {
 		who = v.Sender.String() + " @ " + v.Chat.String()
 	}
+	m.updateReceiptStatus(ids, label)
 	m.recordEvent("receipt", fmt.Sprintf("%s: %s (%s)", who, strings.Join(ids, ", "), label))
 }
 
