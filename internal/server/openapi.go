@@ -43,7 +43,7 @@ const openapiTemplate = `{
     {"name": "Sesi", "description": "Status sesi, connect/disconnect, login QR/pairing, logout"},
     {"name": "Pesan", "description": "Kirim teks, gambar, media, bulk, cek nomor"},
     {"name": "Kontak & Grup", "description": "Daftar grup, foto profil, info user"},
-    {"name": "Event", "description": "Buffer event terbaru (pesan masuk, receipt, QR, logout)"}
+    {"name": "Event", "description": "Buffer event terbaru (pesan masuk, receipt, QR, logout) dan webhook"}
   ],
   "security": [
     {"ApiKeyAuth": []},
@@ -418,9 +418,32 @@ const openapiTemplate = `{
       "get": {
         "tags": ["Event"],
         "summary": "Event terbaru",
-        "description": "Buffer event terbaru (message, receipt/delivered/read, qr, logout, dll), maksimal 200 item.",
+        "description": "Buffer event terbaru (message, receipt/delivered/read, qr, logout, dll), maksimal 200 item. Event yang sama juga dikirim ke WEBHOOK_URL bila dikonfigurasi.",
         "responses": {
           "200": {"description": "Daftar event", "content": {"application/json": {"example": {"status": true, "data": {"total": 1, "events": [{"type": "receipt", "text": "77219368038461@lid: 3EB0E50A24EB8EE14EA95D (delivered)", "time": "2026-12-27T03:00:00+07:00"}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/webhook": {
+      "get": {
+        "tags": ["Event"],
+        "summary": "Status webhook",
+        "description": "Status konfigurasi webhook event: aktif/nonaktif, URL tujuan, status signature, antrean, jumlah terkirim/gagal/retry/dibuang, dan status terakhir. Secret tidak pernah ditampilkan.",
+        "responses": {
+          "200": {"description": "Status webhook", "content": {"application/json": {"example": {"status": true, "data": {"enabled": true, "url": "https://example.com/webhook", "signed": true, "queued": 0, "sent": 3, "failed": 0, "retried": 0, "dropped": 0, "last_status": 200, "last_error": "", "last_success_at": "2026-12-27T03:00:00+07:00", "last_attempt_at": "2026-12-27T03:00:00+07:00"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/webhook/test": {
+      "post": {
+        "tags": ["Event"],
+        "summary": "Kirim event percobaan ke webhook",
+        "description": "Membuat event bertipe test dan memasukkannya ke antrean webhook. Body request tidak diperlukan. Mengembalikan 400 bila WEBHOOK_URL belum diisi.",
+        "responses": {
+          "200": {"description": "Event percobaan masuk antrean", "content": {"application/json": {"example": {"status": true, "data": {"message": "event percobaan dikirim ke antrean webhook", "event": {"type": "test", "text": "Event percobaan webhook dari WA API", "time": "2026-12-27T03:00:00+07:00"}, "stats": {"enabled": true, "url": "https://example.com/webhook", "signed": true, "queued": 1, "sent": 0, "failed": 0, "retried": 0, "dropped": 0}}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"}
         }
       }
@@ -540,6 +563,18 @@ const openapiTemplate = `{
           },
           "delay_ms": {"type": "integer", "default": 1500, "description": "Jeda antar pesan dalam milidetik"}
         }
+      },
+      "WebhookPayload": {
+        "type": "object",
+        "description": "Body JSON yang dikirim ke WEBHOOK_URL (POST, Content-Type: application/json). Header X-WA-Signature: sha256=<hex> berisi HMAC SHA-256 dari body mentah dengan WEBHOOK_SECRET bila secret diisi.",
+        "properties": {
+          "event_id": {"type": "string", "example": "20261227030000-1"},
+          "type": {"type": "string", "description": "Tipe event: message, receipt, qr, pair_success, pair_code, logout, logged_out, test, dll", "example": "message"},
+          "text": {"type": "string", "example": "6281234567890@s.whatsapp.net: Halo"},
+          "time": {"type": "string", "format": "date-time", "example": "2026-12-27T03:00:00+07:00"},
+          "timestamp": {"type": "integer", "description": "Unix timestamp (detik)", "example": 1798321200}
+        },
+        "required": ["event_id", "type", "text", "time", "timestamp"]
       },
       "CheckRequest": {
         "type": "object",

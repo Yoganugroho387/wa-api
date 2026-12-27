@@ -53,6 +53,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// ---- Event ----
 	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/webhook", s.handleWebhookStatus)
+	mux.HandleFunc("POST /api/webhook/test", s.handleWebhookTest)
 }
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
@@ -403,6 +405,27 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]any{
 		"total":  len(events),
 		"events": events,
+	})
+}
+
+// handleWebhookStatus menampilkan status konfigurasi webhook (tanpa secret).
+func (s *Server) handleWebhookStatus(w http.ResponseWriter, r *http.Request) {
+	st := s.mgr.WebhookStats()
+	ok(w, st)
+}
+
+// handleWebhookTest mengirim satu event percobaan ke webhook.
+func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {
+	dispatcher := s.mgr.WebhookDispatcher()
+	if dispatcher == nil || !dispatcher.Enabled() {
+		fail(w, http.StatusBadRequest, "webhook nonaktif, isi WEBHOOK_URL terlebih dahulu")
+		return
+	}
+	ev := s.mgr.RecordEvent("test", "Event percobaan webhook dari WA API")
+	ok(w, map[string]any{
+		"message": "event percobaan dikirim ke antrean webhook",
+		"event":   ev,
+		"stats":   dispatcher.Stats(),
 	})
 }
 

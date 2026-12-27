@@ -89,14 +89,14 @@ func (m *Manager) consumeQR(ctx context.Context, sess *QRSession) {
 			m.state = "qr"
 			m.lastEvent = time.Now()
 			m.mu.Unlock()
-			m.events.Add("qr", "QR baru dibuat")
+			m.recordEvent("qr", "QR baru dibuat")
 		case whatsmeow.QRChannelEventError:
 			msg := "error"
 			if item.Error != nil {
 				msg = item.Error.Error()
 			}
 			m.setState("error", msg)
-			m.events.Add("qr_error", msg)
+			m.recordEvent("qr_error", msg)
 		default:
 			// success / timeout / err-*
 			m.mu.Lock()
@@ -105,10 +105,10 @@ func (m *Manager) consumeQR(ctx context.Context, sess *QRSession) {
 			m.mu.Unlock()
 			if item.Event == whatsmeow.QRChannelSuccess.Event {
 				m.setState("connected", "")
-				m.events.Add("pair_success", "Perangkat berhasil ditautkan")
+				m.recordEvent("pair_success", "Perangkat berhasil ditautkan")
 			} else {
 				m.setState("disconnected", "QR selesai: "+item.Event)
-				m.events.Add("qr_"+item.Event, "Sesi QR selesai: "+item.Event)
+				m.recordEvent("qr_"+item.Event, "Sesi QR selesai: "+item.Event)
 			}
 		}
 	}
@@ -196,7 +196,7 @@ func (m *Manager) PairPhone(ctx context.Context, phone string) (string, error) {
 	m.pairCode = code
 	m.lastEvent = time.Now()
 	m.mu.Unlock()
-	m.events.Add("pair_code", "Kode pairing dibuat: "+code)
+	m.recordEvent("pair_code", "Kode pairing dibuat: "+code)
 	return code, nil
 }
 
@@ -211,7 +211,7 @@ func (m *Manager) Logout(ctx context.Context) error {
 	}
 	m.connected = false
 	m.setState("disconnected", "")
-	m.events.Add("logout", "Berhasil logout")
+	m.recordEvent("logout", "Berhasil logout")
 	return nil
 }
 

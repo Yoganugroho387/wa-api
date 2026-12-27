@@ -18,6 +18,7 @@ Repository: https://github.com/Yoganugroho387/wa-api
 - Daftar grup yang diikuti
 - Ambil foto profil dan info user
 - Buffer event terbaru (pesan masuk, status delivered/read, QR, logout)
+- Webhook event real-time (POST JSON ke `WEBHOOK_URL`, signature HMAC SHA-256 opsional, retry otomatis)
 - Dokumentasi interaktif dengan Swagger UI di `/docs` (spec OpenAPI di `/openapi.json`, aset di-embed jadi tidak butuh internet)
 - Watermark / branding (nama & pembuat di API, docs, header response, dan footer pesan WhatsApp)
 - Autentikasi opsional dengan `API_TOKEN`
@@ -87,6 +88,46 @@ Field opsional untuk membalas (reply) pesan di `send/text`, `send/image`, dan `s
 | Method | Endpoint | Deskripsi |
 |--------|----------|------------|
 | GET | `/api/events` | Event terbaru, maksimal 200 item (termasuk `receipt` untuk status delivered/read) |
+| GET | `/api/webhook` | Status webhook: aktif/nonaktif, URL, signed, antrean, terkirim, gagal, retry, dibuang |
+| POST | `/api/webhook/test` | Kirim satu event percobaan (`type: "test"`) ke webhook |
+
+## Webhook Event
+
+Jika `WEBHOOK_URL` diisi, setiap event WhatsApp (`message`, `receipt`, `qr`, `qr_error`, `pair_success`, `pair_code`, `logout`, `logged_out`, dll) dikirim otomatis lewat `POST` JSON ke URL tersebut, tanpa perlu polling `/api/events`.
+
+Body yang dikirim:
+
+```json
+{
+  "event_id": "20261227030000-1",
+  "type": "message",
+  "text": "6281234567890@s.whatsapp.net: Halo",
+  "time": "2026-12-27T03:00:00+07:00",
+  "timestamp": 1798321200
+}
+```
+
+- Header `Content-Type: application/json`.
+- Jika `WEBHOOK_SECRET` diisi, setiap request membawa header `X-WA-Signature: sha256=<hmac_sha256_hex>` dari body mentah + secret.
+- Pengiriman memakai antrean di memori (maksimal 256 event) dan berjalan di background, jadi tidak memblokir handler WhatsApp.
+- Timeout per percobaan 10 detik, retry 3 kali dengan jeda 2s, 5s, 15s untuk respons non-2xx atau error koneksi.
+- Bila antrean penuh, event dibuang dan dihitung di field `dropped` (`GET /api/webhook`).
+
+Contoh verifikasi signature di sisi penerima (Node.js):
+
+```js
+const crypto = require("crypto");
+const expected = "sha256=" + crypto.createHmac("sha256", process.env.WEBHOOK_SECRET).update(rawBody).digest("hex");
+const valid = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(req.headers["x-wa-signature"] || ""));
+```
+
+Contoh verifikasi dengan curl di PowerShell (butuh file body mentah):
+
+```powershell
+$body = [System.IO.File]::ReadAllBytes("payload.json")
+$h = [System.Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes("rahasia"))
+$sig = "sha256=" + ([BitConverter]::ToString($h.ComputeHash($body)) -replace '-', '').ToLower()
+```
 
 ## Konfigurasi
 
@@ -99,6 +140,8 @@ Field opsional untuk membalas (reply) pesan di `send/text`, `send/image`, dan `s
 | `APP_AUTHOR` | `Yoganugroho387` | Nama pembuat untuk watermark |
 | `REPO_URL` | `https://github.com/Yoganugroho387/wa-api` | Link repository di `/` dan `/docs` |
 | `MESSAGE_WATERMARK` | `Dikirim via WA API by Yoganugroho387` | Watermark di akhir pesan WhatsApp. Isi `off`/`none`/`0`/`false` untuk mematikan, atau teks lain untuk kustom |
+| `WEBHOOK_URL` | kosong | URL tujuan webhook event. Kosong = webhook nonaktif |
+| `WEBHOOK_SECRET` | kosong | Secret untuk signature `X-WA-Signature: sha256=<hex>`. Kosong = tanpa signature |
 
 Contoh ada di `.env.example`.
 
@@ -233,6 +276,8 @@ wa-api/
       media.go             kirim gambar/video/audio/dokumen (URL/base64)
       reply.go             context info untuk reply pesan
       events.go            buffer event terbaru
+      webhook.go           pengiriman webhook event (antrean, HMAC, retry)
+      webhook_test.go
       events_test.go
       manager_test.go
       media_test.go

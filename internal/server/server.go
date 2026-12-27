@@ -32,6 +32,9 @@ func LoadConfig() config.Config {
 // New membuat Server dengan route terdaftar.
 func New(mgr *wa.Manager, cfg config.Config) *Server {
 	cfg = config.ApplyDefaults(cfg)
+	if mgr != nil && mgr.WebhookDispatcher() == nil && cfg.WebhookURL != "" {
+		mgr.SetWebhookDispatcher(wa.NewWebhookDispatcher(cfg.WebhookURL, cfg.WebhookSecret))
+	}
 	s := &Server{mgr: mgr, cfg: cfg}
 	mux := http.NewServeMux()
 	s.routes(mux)

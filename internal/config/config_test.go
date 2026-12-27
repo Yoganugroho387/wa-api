@@ -7,7 +7,7 @@ import "testing"
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"PORT", "DB_PATH", "API_TOKEN", "APP_NAME", "APP_AUTHOR", "REPO_URL", "MESSAGE_WATERMARK"} {
+	for _, k := range []string{"PORT", "DB_PATH", "API_TOKEN", "APP_NAME", "APP_AUTHOR", "REPO_URL", "MESSAGE_WATERMARK", "WEBHOOK_URL", "WEBHOOK_SECRET"} {
 		t.Setenv(k, "")
 	}
 }
@@ -64,5 +64,19 @@ func TestApplyDefaults(t *testing.T) {
 	}
 	if c.MessageWatermark != "" {
 		t.Fatalf("MessageWatermark tidak boleh diisi otomatis")
+	}
+}
+
+func TestLoadWebhookConfig(t *testing.T) {
+	clearEnv(t)
+	c := Load()
+	if c.WebhookURL != "" || c.WebhookSecret != "" {
+		t.Fatalf("default webhook harus kosong: %+v", c)
+	}
+	t.Setenv("WEBHOOK_URL", "https://example.com/hook")
+	t.Setenv("WEBHOOK_SECRET", "rahasia")
+	c = Load()
+	if c.WebhookURL != "https://example.com/hook" || c.WebhookSecret != "rahasia" {
+		t.Fatalf("webhook env tidak terbaca: %+v", c)
 	}
 }

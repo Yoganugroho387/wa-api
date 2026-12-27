@@ -29,6 +29,9 @@ type Config struct {
 	AppAuthor        string // APP_AUTHOR
 	RepoURL          string // REPO_URL
 	MessageWatermark string // MESSAGE_WATERMARK (kosong = tanpa watermark di pesan)
+
+	WebhookURL    string // WEBHOOK_URL (kosong = webhook nonaktif)
+	WebhookSecret string // WEBHOOK_SECRET (opsional, untuk signature HMAC SHA-256)
 }
 
 // Load membaca konfigurasi dari environment dengan default yang aman untuk lokal.
@@ -63,6 +66,8 @@ func Load() Config {
 		AppAuthor:        author,
 		RepoURL:          repo,
 		MessageWatermark: messageWatermarkFromEnv(),
+		WebhookURL:       strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
+		WebhookSecret:    strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
 	})
 }
 

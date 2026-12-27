@@ -329,6 +329,7 @@ func TestOpenAPISpec(t *testing.T) {
 		"/api/status", "/api/connect", "/api/disconnect", "/api/login/qr", "/api/qr", "/api/qr.png", "/api/login/pair", "/api/logout",
 		"/api/send/text", "/api/send/image", "/api/send/media", "/api/send/bulk", "/api/check",
 		"/api/groups", "/api/profile-picture", "/api/user-info", "/api/events",
+		"/api/webhook", "/api/webhook/test",
 	}
 	for _, p := range wantPaths {
 		if len(spec.Paths[p]) == 0 {

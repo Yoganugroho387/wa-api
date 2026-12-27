@@ -44,6 +44,50 @@ type Manager struct {
 
 	watermark string // teks penutup otomatis di setiap pesan terkirim (kosong = nonaktif)
 	events    *EventBuffer
+	webhook   *WebhookDispatcher
+}
+
+// SetWebhookDispatcher memasang dispatcher webhook untuk event WhatsApp.
+// Jika nil, event hanya disimpan di buffer.
+func (m *Manager) SetWebhookDispatcher(d *WebhookDispatcher) {
+	m.mu.Lock()
+	m.webhook = d
+	m.mu.Unlock()
+}
+
+// WebhookDispatcher mengembalikan dispatcher webhook yang terpasang (bisa nil).
+func (m *Manager) WebhookDispatcher() *WebhookDispatcher {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.webhook
+}
+
+// RecordEvent menambahkan event secara manual ke buffer (dan webhook bila aktif).
+func (m *Manager) RecordEvent(typ, text string) Event {
+	return m.recordEvent(typ, text)
+}
+
+// WebhookStats mengembalikan status pengiriman webhook (kosong bila belum dipasang).
+func (m *Manager) WebhookStats() WebhookStats {
+	m.mu.RLock()
+	d := m.webhook
+	m.mu.RUnlock()
+	if d == nil {
+		return WebhookStats{}
+	}
+	return d.Stats()
+}
+
+// recordEvent menyimpan event ke buffer lalu meneruskan ke webhook bila aktif.
+func (m *Manager) recordEvent(typ, text string) Event {
+	ev := m.events.Add(typ, text)
+	m.mu.RLock()
+	d := m.webhook
+	m.mu.RUnlock()
+	if d != nil {
+		d.Enqueue(ev)
+	}
+	return ev
 }
 
 // SetWatermark mengatur teks penutup otomatis untuk setiap pesan terkirim.
@@ -134,7 +178,7 @@ func (m *Manager) attachHandlers() {
 		case *events.LoggedOut:
 			m.connected = false
 			m.setState("logged_out", "bot dikeluarkan dari perangkat tertaut")
-			m.events.Add("logged_out", "WhatsApp logout: "+v.Reason.String())
+			m.recordEvent("logged_out", "WhatsApp logout: "+v.Reason.String())
 		case *events.Message:
 			m.onMessage(v)
 		case *events.Receipt:
@@ -170,7 +214,7 @@ func (m *Manager) onReceipt(v *events.Receipt) {
 	if v.IsGroup && !v.Sender.IsEmpty() {
 		who = v.Sender.String() + " @ " + v.Chat.String()
 	}
-	m.events.Add("receipt", fmt.Sprintf("%s: %s (%s)", who, strings.Join(ids, ", "), label))
+	m.recordEvent("receipt", fmt.Sprintf("%s: %s (%s)", who, strings.Join(ids, ", "), label))
 }
 
 func (m *Manager) onMessage(v *events.Message) {
@@ -184,7 +228,7 @@ func (m *Manager) onMessage(v *events.Message) {
 	if text == "" {
 		text = "[media/non-text]"
 	}
-	m.events.Add("message", fmt.Sprintf("%s: %s", v.Info.Sender.String(), text))
+	m.recordEvent("message", fmt.Sprintf("%s: %s", v.Info.Sender.String(), text))
 }
 
 func (m *Manager) setState(state, errMsg string) {

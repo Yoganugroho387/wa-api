@@ -30,18 +30,21 @@ func NewEventBuffer(max int) *EventBuffer {
 	return &EventBuffer{max: max}
 }
 
-// Add menambahkan event baru; event paling lama dibuang jika penuh.
-func (b *EventBuffer) Add(typ, text string) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.items = append(b.items, Event{
+// Add menambahkan event baru dan mengembalikan event yang dibuat.
+// Event paling lama dibuang jika buffer penuh.
+func (b *EventBuffer) Add(typ, text string) Event {
+	ev := Event{
 		Type: typ,
 		Text: text,
 		Time: time.Now().Format(time.RFC3339),
-	})
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.items = append(b.items, ev)
 	if len(b.items) > b.max {
 		b.items = b.items[len(b.items)-b.max:]
 	}
+	return ev
 }
 
 // List mengembalikan salinan event terbaru (terlama -> terbaru).
