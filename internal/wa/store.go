@@ -83,6 +83,27 @@ CREATE TABLE IF NOT EXISTS webhook_logs (
 );
 CREATE INDEX IF NOT EXISTS idx_webhook_logs_status ON webhook_logs(status);
 CREATE INDEX IF NOT EXISTS idx_webhook_logs_type ON webhook_logs(type);
+CREATE TABLE IF NOT EXISTS inbox_messages (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id TEXT NOT NULL DEFAULT '',
+  chat TEXT NOT NULL DEFAULT '',
+  sender TEXT NOT NULL DEFAULT '',
+  sender_alt TEXT NOT NULL DEFAULT '',
+  push_name TEXT NOT NULL DEFAULT '',
+  timestamp TEXT NOT NULL DEFAULT '',
+  is_group INTEGER NOT NULL DEFAULT 0,
+  is_from_me INTEGER NOT NULL DEFAULT 0,
+  message_type TEXT NOT NULL DEFAULT '',
+  text TEXT NOT NULL DEFAULT '',
+  caption TEXT NOT NULL DEFAULT '',
+  filename TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL DEFAULT '',
+  proto BLOB,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_messages_id ON inbox_messages(message_id);
+CREATE INDEX IF NOT EXISTS idx_inbox_messages_chat ON inbox_messages(chat);
+CREATE INDEX IF NOT EXISTS idx_inbox_messages_type ON inbox_messages(message_type);
 `
 	if _, err := m.db.Exec(schema); err != nil {
 		return fmt.Errorf("gagal membuat tabel messages: %w", err)

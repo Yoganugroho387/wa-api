@@ -39,6 +39,11 @@ type Config struct {
 	APIKeys         string // API_KEYS (opsional, format "nama:token:role,nama:token:role")
 	AuditLog        bool   // AUDIT_LOG (default true; "off"/"false"/"0" = nonaktif)
 	AuditMaxRows    int    // AUDIT_MAX_ROWS (default 5000, 0 = tanpa pemangkasan)
+
+	ProxyURL       string // PROXY_URL (opsional, http/https/socks5; kosong = tanpa proxy)
+	ProxyNoWS      bool   // PROXY_NO_WEBSOCKET (opsional, hanya proxy koneksi non-websocket)
+	ProxyOnlyLogin bool   // PROXY_ONLY_LOGIN (opsional, proxy hanya untuk login)
+	ProxyNoMedia   bool   // PROXY_NO_MEDIA (opsional, proxy tidak dipakai untuk media)
 }
 
 // Load membaca konfigurasi dari environment dengan default yang aman untuk lokal.
@@ -81,7 +86,21 @@ func Load() Config {
 		APIKeys:          strings.TrimSpace(os.Getenv("API_KEYS")),
 		AuditLog:         auditLogFromEnv(),
 		AuditMaxRows:     auditMaxRowsFromEnv(),
+		ProxyURL:         strings.TrimSpace(os.Getenv("PROXY_URL")),
+		ProxyNoWS:        boolFromEnv("PROXY_NO_WEBSOCKET"),
+		ProxyOnlyLogin:   boolFromEnv("PROXY_ONLY_LOGIN"),
+		ProxyNoMedia:     boolFromEnv("PROXY_NO_MEDIA"),
 	})
+}
+
+// boolFromEnv membaca env boolean ("1"/"true"/"yes"/"on" = true).
+func boolFromEnv(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(name))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }
 
 // DefaultAuditMaxRows adalah jumlah maksimal baris audit log default.

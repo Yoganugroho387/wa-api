@@ -127,6 +127,15 @@ func applyConfigToManager(mgr *wa.Manager, cfg config.Config) {
 	if mgr.WebhookDispatcher() == nil && cfg.WebhookURL != "" {
 		mgr.SetWebhookDispatcher(wa.NewWebhookDispatcherWithEvents(cfg.WebhookURL, cfg.WebhookSecret, cfg.WebhookEvents))
 	}
+	if cfg.ProxyURL != "" {
+		if _, err := mgr.SetProxy(cfg.ProxyURL, wa.ProxyOptions{
+			NoWebsocket: cfg.ProxyNoWS,
+			OnlyLogin:   cfg.ProxyOnlyLogin,
+			NoMedia:     cfg.ProxyNoMedia,
+		}); err != nil {
+			logf("peringatan: gagal mengatur proxy %s: %v", cfg.ProxyURL, err)
+		}
+	}
 }
 
 // Start menjalankan server dan menunggu sinyal shutdown (interrupt / SIGTERM).
@@ -240,6 +249,8 @@ func statusForError(err error) int {
 	case errors.Is(err, wa.ErrAuditNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, wa.ErrWebhookLogNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, wa.ErrInboxNotFound):
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest

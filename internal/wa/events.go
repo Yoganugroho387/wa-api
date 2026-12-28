@@ -9,10 +9,24 @@ import (
 )
 
 // Event adalah satu catatan aktivitas WhatsApp yang disimpan di buffer.
+// Field Type, Text, dan Time selalu ada; field metadata lain bersifat opsional
+// (omitempty) dan diisi bila tersedia.
 type Event struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
 	Time string `json:"time"`
+
+	MessageType string `json:"message_type,omitempty"`
+	Chat        string `json:"chat,omitempty"`
+	Sender      string `json:"sender,omitempty"`
+	SenderAlt   string `json:"sender_alt,omitempty"`
+	PushName    string `json:"push_name,omitempty"`
+	MessageID   string `json:"message_id,omitempty"`
+	IsGroup     bool   `json:"is_group,omitempty"`
+	IsFromMe    bool   `json:"is_from_me,omitempty"`
+
+	Target  string         `json:"target,omitempty"`
+	Payload map[string]any `json:"payload,omitempty"`
 }
 
 // EventBuffer menyimpan sejumlah event terbaru secara thread-safe.
@@ -33,10 +47,17 @@ func NewEventBuffer(max int) *EventBuffer {
 // Add menambahkan event baru dan mengembalikan event yang dibuat.
 // Event paling lama dibuang jika buffer penuh.
 func (b *EventBuffer) Add(typ, text string) Event {
-	ev := Event{
+	return b.AddEvent(Event{
 		Type: typ,
 		Text: text,
-		Time: time.Now().Format(time.RFC3339),
+	})
+}
+
+// AddEvent menambahkan event lengkap (dengan metadata opsional) dan mengembalikan event yang disimpan.
+// Waktu diisi otomatis bila kosong.
+func (b *EventBuffer) AddEvent(ev Event) Event {
+	if ev.Time == "" {
+		ev.Time = time.Now().Format(time.RFC3339)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()

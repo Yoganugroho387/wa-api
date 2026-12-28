@@ -42,6 +42,9 @@ type WebhookPayload struct {
 	Time      string `json:"time"`
 	Timestamp int64  `json:"timestamp"`
 	Account   string `json:"account,omitempty"`
+	// Data berisi detail terstruktur event (mis. chat, sender, message_id,
+	// message_type, atau payload khusus seperti call/receipt/group). Opsional.
+	Data map[string]any `json:"data,omitempty"`
 }
 
 // WebhookStats adalah status runtime pengiriman webhook.
@@ -273,8 +276,49 @@ func (d *WebhookDispatcher) enqueueEvent(ev Event, force bool) bool {
 		Time:      ev.Time,
 		Timestamp: ts.Unix(),
 		Account:   account,
+		Data:      eventData(ev),
 	}
 	return d.enqueuePayload(payload)
+}
+
+// eventData menyusun map detail event untuk field data pada payload webhook.
+// Mengembalikan nil bila event tidak memiliki metadata tambahan.
+func eventData(ev Event) map[string]any {
+	data := map[string]any{}
+	if ev.MessageType != "" {
+		data["message_type"] = ev.MessageType
+	}
+	if ev.Chat != "" {
+		data["chat"] = ev.Chat
+	}
+	if ev.Sender != "" {
+		data["sender"] = ev.Sender
+	}
+	if ev.SenderAlt != "" {
+		data["sender_alt"] = ev.SenderAlt
+	}
+	if ev.PushName != "" {
+		data["push_name"] = ev.PushName
+	}
+	if ev.MessageID != "" {
+		data["message_id"] = ev.MessageID
+	}
+	if ev.IsGroup {
+		data["is_group"] = true
+	}
+	if ev.IsFromMe {
+		data["is_from_me"] = true
+	}
+	if ev.Target != "" {
+		data["target"] = ev.Target
+	}
+	for k, v := range ev.Payload {
+		data[k] = v
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	return data
 }
 
 // Stop menghentikan worker webhook setelah antrean saat ini selesai diproses.

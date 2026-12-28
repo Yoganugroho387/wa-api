@@ -119,6 +119,48 @@ func (m *Manager) SetOnline(ctx context.Context, online bool) (map[string]any, e
 	}, nil
 }
 
+// RejectCall menolak panggilan masuk (tanpa menjawab).
+func (m *Manager) RejectCall(ctx context.Context, callFromJID, callID string) (map[string]any, error) {
+	from, err := parseJID(callFromJID)
+	if err != nil {
+		return nil, err
+	}
+	callID = strings.TrimSpace(callID)
+	if callID == "" {
+		return nil, errors.New("call_id wajib diisi")
+	}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	if err := m.client.RejectCall(ctx, from, callID); err != nil {
+		return nil, fmt.Errorf("gagal menolak panggilan: %w", err)
+	}
+	return map[string]any{
+		"from":     from.String(),
+		"call_id":  callID,
+		"rejected": true,
+	}, nil
+}
+
+// SubscribePresence berlangganan update presence (online/offline/last seen)
+// untuk satu JID pengguna. Event masuk tipe "presence".
+func (m *Manager) SubscribePresence(ctx context.Context, jidStr string) (map[string]any, error) {
+	jid, err := parseJID(jidStr)
+	if err != nil {
+		return nil, err
+	}
+	if !m.client.IsConnected() {
+		return nil, ErrNotLoggedIn
+	}
+	if err := m.client.SubscribePresence(ctx, jid); err != nil {
+		return nil, fmt.Errorf("gagal berlangganan presence: %w", err)
+	}
+	return map[string]any{
+		"jid":        jid.String(),
+		"subscribed": true,
+	}, nil
+}
+
 // LinkPreview adalah data preview tautan untuk pesan teks.
 type LinkPreview struct {
 	URL         string // URL tautan (bila MatchedText kosong, dipakai sebagai MatchedText)

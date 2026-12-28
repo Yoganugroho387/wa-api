@@ -34,7 +34,12 @@ func TestNormalizeMediaType(t *testing.T) {
 		t.Fatalf("empty type should error")
 	}
 	if _, err := normalizeMediaType("sticker"); err == nil {
-		t.Fatalf("unsupported type should error")
+		t.Fatalf("sticker harus lewat SendSticker, bukan SendMedia")
+	}
+	for in, want := range map[string]string{"stiker": "sticker", "STICKER": "sticker"} {
+		if got := normalizeInboxMediaType(in); got != want {
+			t.Fatalf("normalizeInboxMediaType(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

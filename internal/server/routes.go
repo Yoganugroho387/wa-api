@@ -103,6 +103,74 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/logs", s.handleListLogs)
 	mux.HandleFunc("GET /api/logs/{id}", s.handleGetLog)
 	mux.HandleFunc("DELETE /api/logs", s.handleClearLogs)
+
+	// ---- Pesan tambahan: stiker, poll, pesan sementara ----
+	mux.HandleFunc("POST /api/send/sticker", s.handleSendSticker)
+	mux.HandleFunc("POST /api/send/poll", s.handleSendPoll)
+	mux.HandleFunc("POST /api/send/poll-vote", s.handleSendPollVote)
+	mux.HandleFunc("POST /api/send/disappearing", s.handleSetDisappearingTimer)
+	mux.HandleFunc("POST /api/send/disappearing/default", s.handleSetDefaultDisappearingTimer)
+
+	// ---- Panggilan & presence masuk ----
+	mux.HandleFunc("POST /api/call/reject", s.handleRejectCall)
+	mux.HandleFunc("POST /api/presence/subscribe", s.handleSubscribePresence)
+
+	// ---- Akun: privasi, status, QR kontak, bisnis, order, perangkat, bot, push ----
+	mux.HandleFunc("GET /api/privacy", s.handleGetPrivacy)
+	mux.HandleFunc("POST /api/privacy", s.handleSetPrivacy)
+	mux.HandleFunc("GET /api/status-privacy", s.handleGetStatusPrivacy)
+	mux.HandleFunc("POST /api/status-message", s.handleSetStatus)
+	mux.HandleFunc("GET /api/contact-qr", s.handleGetContactQRLink)
+	mux.HandleFunc("POST /api/contact-qr/resolve", s.handleResolveContactQRLink)
+	mux.HandleFunc("GET /api/business/profile", s.handleGetBusinessProfile)
+	mux.HandleFunc("POST /api/business/resolve-link", s.handleResolveBusinessLink)
+	mux.HandleFunc("POST /api/orders/details", s.handleGetOrderDetails)
+	mux.HandleFunc("GET /api/devices", s.handleGetUserDevices)
+	mux.HandleFunc("GET /api/bots", s.handleGetBots)
+	mux.HandleFunc("GET /api/bots/profiles", s.handleGetBotProfiles)
+	mux.HandleFunc("GET /api/push/config", s.handleGetPushConfig)
+	mux.HandleFunc("POST /api/push/register", s.handleRegisterPush)
+	mux.HandleFunc("POST /api/receipt/force-active", s.handleForceActiveReceipts)
+	mux.HandleFunc("POST /api/send/receipt", s.handleSendProtocolReceipt)
+	mux.HandleFunc("GET /api/blocklist", s.handleGetBlocklist)
+	mux.HandleFunc("POST /api/blocklist", s.handleUpdateBlocklist)
+
+	// ---- Grup tambahan ----
+	mux.HandleFunc("POST /api/groups/member-add-mode", s.handleGroupMemberAddMode)
+	mux.HandleFunc("POST /api/groups/description", s.handleGroupDescription)
+	mux.HandleFunc("GET /api/groups/info-from-link", s.handleGroupInfoFromLink)
+	mux.HandleFunc("POST /api/groups/info-from-invite", s.handleGroupInfoFromInvite)
+	mux.HandleFunc("POST /api/groups/join-invite", s.handleGroupJoinInvite)
+	mux.HandleFunc("GET /api/groups/sub-groups", s.handleGetSubGroups)
+	mux.HandleFunc("GET /api/groups/linked-participants", s.handleGetLinkedGroupsParticipants)
+	mux.HandleFunc("POST /api/groups/link", s.handleLinkGroup)
+	mux.HandleFunc("POST /api/groups/unlink", s.handleUnlinkGroup)
+
+	// ---- Media masuk ----
+	mux.HandleFunc("POST /api/media/download", s.handleDownloadMedia)
+	mux.HandleFunc("POST /api/media/download-path", s.handleDownloadMediaPath)
+	mux.HandleFunc("POST /api/media/delete", s.handleDeleteMedia)
+	mux.HandleFunc("POST /api/media/retry", s.handleMediaRetry)
+
+	// ---- Inbox pesan masuk ----
+	mux.HandleFunc("GET /api/inbox", s.handleListInbox)
+	mux.HandleFunc("GET /api/inbox/{id}", s.handleGetInbox)
+	mux.HandleFunc("DELETE /api/inbox/{id}", s.handleDeleteInbox)
+	mux.HandleFunc("POST /api/inbox/{id}/download", s.handleDownloadInboxMedia)
+
+	// ---- Infrastruktur: history sync, appstate, sticker pack, proxy, koneksi, enkripsi khusus ----
+	mux.HandleFunc("POST /api/history/sync", s.handleRequestHistorySync)
+	mux.HandleFunc("POST /api/appstate/fetch", s.handleFetchAppState)
+	mux.HandleFunc("POST /api/appstate/not-dirty", s.handleMarkNotDirty)
+	mux.HandleFunc("GET /api/sticker-pack", s.handleFetchStickerPack)
+	mux.HandleFunc("GET /api/proxy", s.handleGetProxy)
+	mux.HandleFunc("POST /api/proxy", s.handleSetProxy)
+	mux.HandleFunc("POST /api/passive", s.handleSetPassive)
+	mux.HandleFunc("POST /api/connection/reset", s.handleResetConnection)
+	mux.HandleFunc("GET /api/latest-version", s.handleLatestVersion)
+	mux.HandleFunc("POST /api/decrypt/event", s.handleDecryptEvent)
+	mux.HandleFunc("POST /api/send/comment", s.handleEncryptComment)
+	mux.HandleFunc("POST /api/send/encrypted-reaction", s.handleEncryptReaction)
 }
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
@@ -111,16 +179,24 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		"author":    s.cfg.AppAuthor,
 		"watermark": s.cfg.Watermark(),
 		"repo":      s.cfg.RepoURL,
-		"version":   "1.1.0",
+		"version":   "1.2.0",
 		"docs":      "/docs",
 		"login":     "/login",
 		"features": []string{
 			"send_text", "send_image", "send_media", "send_bulk", "send_reply",
 			"send_video", "send_audio", "send_document", "send_link_preview",
+			"send_sticker", "send_poll", "send_poll_vote", "send_disappearing_timer",
 			"send_reaction", "send_delete", "send_edit", "send_location", "send_contact",
 			"send_read", "send_typing", "send_presence",
 			"send_async", "message_queue", "message_history", "queue_resume", "queue_retry",
-			"groups_management", "group_join_requests",
+			"groups_management", "group_join_requests", "groups_extra",
+			"incoming_inbox", "download_incoming_media", "delete_media", "media_retry",
+			"reject_call", "subscribe_presence",
+			"privacy_settings", "status_privacy", "set_status", "contact_qr_link",
+			"business_profile", "business_link", "order_details", "user_devices",
+			"bot_list", "bot_profiles", "push_notifications",
+			"blocklist", "history_sync", "appstate_fetch", "sticker_pack", "proxy",
+			"encrypted_reaction", "encrypted_comment", "decrypt_event_message",
 			"webhook_events", "webhook_events_filter", "webhook_deliveries", "webhook_retry",
 			"audit_log", "multi_account", "login_page",
 			"rate_limit", "api_keys",

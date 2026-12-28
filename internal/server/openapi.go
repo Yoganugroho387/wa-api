@@ -1194,6 +1194,930 @@ const openapiTemplate = `{
           "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
+    },
+    "/api/send/sticker": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Kirim stiker",
+        "description": "Mengirim stiker WebP dari URL atau base64. Dimensi dibaca otomatis dari header WebP (fallback 512x512).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"to": {"type": "string", "example": "6281234567890"}, "url": {"type": "string"}, "base64": {"type": "string", "description": "Stiker WebP base64 atau data URL"}, "mime_type": {"type": "string", "example": "image/webp"}, "reply_to": {"type": "string"}, "reply_text": {"type": "string"}, "reply_participant": {"type": "string"}}, "required": ["to"]},
+              "example": {"to": "6281234567890", "url": "https://example.com/sticker.webp"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Stiker terkirim", "content": {"application/json": {"example": {"status": true, "data": {"to": "6281234567890@s.whatsapp.net", "type": "sticker", "width": 512, "height": 512, "id": "3EB0940AF6694E43A1F0BB", "timestamp": "2026-12-27T03:00:00+07:00"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/send/poll": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Kirim poll",
+        "description": "Membuat dan mengirim pesan poll. Minimal 2 opsi; selectable_count = jumlah opsi yang bisa dipilih (default 1).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"to": {"type": "string", "example": "6281234567890"}, "name": {"type": "string", "description": "Pertanyaan poll (alias: question)", "example": "Makan siang apa?"}, "options": {"type": "array", "items": {"type": "string"}, "example": ["Nasi goreng", "Mie ayam"]}, "selectable_count": {"type": "integer", "default": 1}, "reply_to": {"type": "string"}, "reply_text": {"type": "string"}, "reply_participant": {"type": "string"}}, "required": ["to", "name", "options"]},
+              "example": {"to": "6281234567890", "name": "Makan siang apa?", "options": ["Nasi goreng", "Mie ayam"], "selectable_count": 1}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Poll terkirim", "content": {"application/json": {"example": {"status": true, "data": {"to": "6281234567890@s.whatsapp.net", "type": "poll", "name": "Makan siang apa?", "options": ["Nasi goreng", "Mie ayam"], "selectable_count": 1, "id": "3EB0940AF6694E43A1F0BB", "timestamp": "2026-12-27T03:00:00+07:00"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/send/poll-vote": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Kirim suara poll",
+        "description": "Mengirim suara untuk pesan poll tertentu. poll_sender default = chat tujuan. timestamp opsional (RFC3339 atau unix detik).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"to": {"type": "string", "example": "6281234567890"}, "poll_id": {"type": "string", "example": "3EB0940AF6694E43A1F0BB"}, "poll_sender": {"type": "string"}, "options": {"type": "array", "items": {"type": "string"}, "example": ["Nasi goreng"]}, "option": {"type": "string", "description": "Satu opsi (alternatif options)"}, "timestamp": {"type": "string"}}, "required": ["to", "poll_id", "options"]},
+              "example": {"to": "6281234567890", "poll_id": "3EB0940AF6694E43A1F0BB", "options": ["Nasi goreng"]}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Suara terkirim", "content": {"application/json": {"example": {"status": true, "data": {"to": "6281234567890@s.whatsapp.net", "poll_id": "3EB0940AF6694E43A1F0BB", "options": ["Nasi goreng"], "id": "3EB0940AF6694E43A1F0BC", "timestamp": "2026-12-27T03:00:05+07:00"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/send/disappearing": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Atur pesan sementara satu chat",
+        "description": "Mengatur timer disappearing message untuk satu chat. timer: 0/off, 1d, 7d, 90d, 24h, 3600s (kosong = 7 hari).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"to": {"type": "string", "example": "6281234567890"}, "timer": {"type": "string", "example": "7d"}}, "required": ["to"]},
+              "example": {"to": "6281234567890", "timer": "7d"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Timer diatur", "content": {"application/json": {"example": {"status": true, "data": {"chat": "6281234567890@s.whatsapp.net", "timer": "7d", "seconds": 604800, "enabled": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/send/disappearing/default": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Atur pesan sementara default",
+        "description": "Mengatur timer disappearing message default akun.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"timer": {"type": "string", "example": "7d"}}},
+              "example": {"timer": "7d"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Timer default diatur", "content": {"application/json": {"example": {"status": true, "data": {"timer": "7d", "seconds": 604800, "enabled": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/call/reject": {
+      "post": {
+        "tags": ["Aksi Pesan"],
+        "summary": "Tolak panggilan masuk",
+        "description": "Menolak panggilan WhatsApp masuk. Gunakan call_from/from (JID penerima panggilan) dan call_id dari event panggilan.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"from": {"type": "string", "example": "6281234567890"}, "call_id": {"type": "string", "example": "ABC123"}}, "required": ["from", "call_id"]},
+              "example": {"from": "6281234567890", "call_id": "ABC123"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Panggilan ditolak", "content": {"application/json": {"example": {"status": true, "data": {"from": "6281234567890@s.whatsapp.net", "call_id": "ABC123", "rejected": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/presence/subscribe": {
+      "post": {
+        "tags": ["Aksi Pesan"],
+        "summary": "Berlangganan presence pengguna",
+        "description": "Berlangganan update presence (online/offline/last seen) untuk satu JID. Event masuk bertipe presence / chat_presence.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"jid": {"type": "string", "example": "6281234567890"}}, "required": ["jid"]},
+              "example": {"jid": "6281234567890"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Berhasil berlangganan", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "subscribed": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/privacy": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Lihat pengaturan privasi",
+        "description": "Mengambil pengaturan privasi akun (group_add, last_seen, status, profile, read_receipts, call_add, online, messages, defense, stickers). Query refresh=true untuk memaksa ambil ulang dari server.",
+        "parameters": [
+          {"name": "refresh", "in": "query", "schema": {"type": "boolean"}, "description": "true = abaikan cache"}
+        ],
+        "responses": {
+          "200": {"description": "Pengaturan privasi", "content": {"application/json": {"example": {"status": true, "data": {"group_add": "all", "last_seen": "contacts", "status": "contacts", "profile": "all", "read_receipts": "all", "call_add": "all", "online": "all", "messages": "all", "defense": "off", "stickers": "all"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      },
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Ubah pengaturan privasi",
+        "description": "Mengubah satu pengaturan privasi. name: group_add, last_seen, status, profile, read_receipts, call_add, online, messages, defense, stickers. value: all, contacts, contact_allowlist, contact_blacklist, match_last_seen, known, none, on_standard, off.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"name": {"type": "string", "example": "read_receipts"}, "value": {"type": "string", "example": "all"}}, "required": ["name", "value"]},
+              "example": {"name": "read_receipts", "value": "all"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Pengaturan privasi diperbarui", "content": {"application/json": {"example": {"status": true, "data": {"read_receipts": "all", "name": "read_receipts", "value": "all", "updated": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/status-privacy": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Privasi status",
+        "description": "Daftar pengaturan siapa yang bisa melihat status WhatsApp (contacts/blacklist/whitelist).",
+        "responses": {
+          "200": {"description": "Privasi status", "content": {"application/json": {"example": {"status": true, "data": {"total": 1, "items": [{"type": "contacts", "is_default": true, "count": 0}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/status-message": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Buat status (story) WhatsApp",
+        "description": "Membuat status WhatsApp terbaru berupa teks dan/atau emoji. duration dalam detik (opsional, 0 = default 24 jam).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"text": {"type": "string", "example": "Halo semua"}, "emoji": {"type": "string", "example": "😀"}, "duration": {"type": "integer", "example": 86400}}},
+              "example": {"text": "Halo semua"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Status dibuat", "content": {"application/json": {"example": {"status": true, "data": {"text": "Halo semua", "emoji": "", "duration": 0, "updated": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/contact-qr": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Link QR kontak akun",
+        "description": "Mengambil link QR kontak akun ini. Query revoke=true untuk mereset link.",
+        "parameters": [{"name": "revoke", "in": "query", "schema": {"type": "boolean"}}],
+        "responses": {
+          "200": {"description": "Link QR kontak", "content": {"application/json": {"example": {"status": true, "data": {"link": "https://wa.me/qr/XXXX", "revoke": false}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/contact-qr/resolve": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Baca link QR kontak",
+        "description": "Mengubah kode/link QR kontak menjadi JID tujuan.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"code": {"type": "string", "example": "XXXX"}}, "required": ["code"]},
+              "example": {"code": "XXXX"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Tujuan QR kontak", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "type": "contact", "push_name": "Budi"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/business/profile": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Profil bisnis",
+        "description": "Mengambil profil bisnis WhatsApp untuk JID/nomor tertentu.",
+        "parameters": [{"name": "jid", "in": "query", "required": true, "schema": {"type": "string"}, "example": "6281234567890"}],
+        "responses": {
+          "200": {"description": "Profil bisnis", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "found": true, "address": "Jakarta", "email": "info@example.com", "categories": ["Toko"], "profile_options": {}, "business_hours_tz": "Asia/Jakarta", "business_hours_count": 0}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/business/resolve-link": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Baca link bisnis wa.me/message",
+        "description": "Mengubah kode link wa.me/message menjadi tujuan bisnis.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"code": {"type": "string", "example": "XXXX"}}, "required": ["code"]},
+              "example": {"code": "XXXX"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Tujuan link bisnis", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "push_name": "Toko", "verified_name": "Toko Resmi", "is_signed": true, "verified_level": "high", "message": "Halo"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/orders/details": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Detail pesanan",
+        "description": "Mengambil detail pesanan dari order_id dan token pesanan WhatsApp.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"order_id": {"type": "string"}, "token": {"type": "string"}}, "required": ["order_id", "token"]},
+              "example": {"order_id": "123", "token": "abc"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Detail pesanan", "content": {"application/json": {"example": {"status": true, "data": {"id": "123", "created_at": "2026-12-27T03:00:00Z", "catalog_id": "1", "price": {"subtotal": 10000, "total": 10000, "currency": "IDR", "price_status": "default"}, "products": []}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/devices": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Daftar perangkat pengguna",
+        "description": "Mengambil daftar device JID milik pengguna WhatsApp tertentu.",
+        "parameters": [{"name": "jid", "in": "query", "required": true, "schema": {"type": "string"}, "example": "6281234567890"}],
+        "responses": {
+          "200": {"description": "Daftar perangkat", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "count": 1, "devices": ["6281234567890:0@s.whatsapp.net"]}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/bots": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Daftar bot WhatsApp",
+        "description": "Daftar bot Meta AI / bot WhatsApp yang tersedia (GetBotListV2).",
+        "responses": {
+          "200": {"description": "Daftar bot", "content": {"application/json": {"example": {"status": true, "data": {"total": 1, "items": [{"jid": "123@bot", "persona_id": "meta_ai"}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/bots/profiles": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Profil bot WhatsApp",
+        "description": "Profil detail daftar bot WhatsApp yang tersedia.",
+        "responses": {
+          "200": {"description": "Profil bot", "content": {"application/json": {"example": {"status": true, "data": {"total": 1, "items": [{"jid": "123@bot", "name": "Meta AI", "description": "Asisten AI", "is_default": true}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/push/config": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Konfigurasi push notification server",
+        "description": "Mengambil konfigurasi push notification dari server WhatsApp.",
+        "responses": {
+          "200": {"description": "Konfigurasi push", "content": {"application/json": {"example": {"status": true, "data": {"found": true, "tag": "config", "attrs": {}, "content": ""}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/push/register": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Daftarkan push notification",
+        "description": "Mendaftarkan token FCM (type=fcm, token) atau web push (type=web, endpoint, auth, p256dh).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"type": {"type": "string", "enum": ["fcm", "web"]}, "token": {"type": "string"}, "endpoint": {"type": "string"}, "auth": {"type": "string"}, "p256dh": {"type": "string"}}, "required": ["type"]},
+              "example": {"type": "fcm", "token": "token-fcm"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Terdaftar", "content": {"application/json": {"example": {"status": true, "data": {"type": "fcm", "registered": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/receipt/force-active": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Paksa delivery receipt aktif",
+        "description": "Mengaktifkan/menonaktifkan pengiriman delivery receipt aktif (SetForceActiveDeliveryReceipts).",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"active": {"type": "boolean", "default": true}}},
+              "example": {"active": true}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Diatur", "content": {"application/json": {"example": {"status": true, "data": {"force_active_delivery_receipts": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/send/receipt": {
+      "post": {
+        "tags": ["Aksi Pesan"],
+        "summary": "Kirim receipt manual",
+        "description": "Mengirim receipt protokol untuk satu message_id (type: delivered/read/played/sender).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"message_id": {"type": "string"}, "type": {"type": "string", "enum": ["delivered", "read", "played", "sender"], "default": "delivered"}}, "required": ["message_id"]},
+              "example": {"message_id": "3EB0940AF6694E43A1F0BB", "type": "read"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Receipt terkirim", "content": {"application/json": {"example": {"status": true, "data": {"message_id": "3EB0940AF6694E43A1F0BB", "type": "read", "sent": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/blocklist": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Daftar kontak diblokir",
+        "description": "Mengambil daftar kontak yang diblokir. Query dhash opsional untuk sinkronisasi.",
+        "parameters": [{"name": "dhash", "in": "query", "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Daftar blokir", "content": {"application/json": {"example": {"status": true, "data": {"addressing_mode": "pn", "dhash": "123", "count": 1, "items": [{"jid": "6281234567890@s.whatsapp.net", "lid": "", "phone": "6281234567890@s.whatsapp.net", "active": true}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      },
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Blokir / buka blokir kontak",
+        "description": "Menambah atau menghapus kontak dari daftar blokir. action: block | unblock.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"jid": {"type": "string"}, "action": {"type": "string", "enum": ["block", "unblock"]}, "dhash": {"type": "string"}}, "required": ["jid", "action"]},
+              "example": {"jid": "6281234567890", "action": "block"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Daftar blokir diperbarui", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "action": "block", "updated": true, "dhash": "123", "count": 1}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/member-add-mode": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Atur mode tambah anggota grup",
+        "description": "Mengatur siapa yang boleh menambah anggota: admin (admin_add) atau semua anggota (all_member_add).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"jid": {"type": "string"}, "mode": {"type": "string", "enum": ["admin", "all"]}}, "required": ["jid", "mode"]}, "example": {"jid": "120363012345678901@g.us", "mode": "all"}}}
+        },
+        "responses": {
+          "200": {"description": "Diatur", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "member_add_mode": "all_member_add", "updated": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/description": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Ubah deskripsi grup",
+        "description": "Mengubah deskripsi grup.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"jid": {"type": "string"}, "description": {"type": "string"}}, "required": ["jid", "description"]}, "example": {"jid": "120363012345678901@g.us", "description": "Grup komunitas"}}}
+        },
+        "responses": {
+          "200": {"description": "Diubah", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "description": "Grup komunitas", "updated": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/info-from-link": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Info grup dari link undangan",
+        "description": "Mengambil info grup dari link undangan (https://chat.whatsapp.com/XXXX) tanpa bergabung.",
+        "parameters": [{"name": "link", "in": "query", "required": true, "schema": {"type": "string"}, "example": "https://chat.whatsapp.com/XXXX"}],
+        "responses": {
+          "200": {"description": "Info grup", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "name": "Grup"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/info-from-invite": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Info grup dari data undangan",
+        "description": "Mengambil info grup memakai data undangan (group invite message): jid, inviter, code, expiration.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"jid": {"type": "string"}, "inviter": {"type": "string"}, "code": {"type": "string"}, "expiration": {"type": "integer"}}, "required": ["jid", "inviter", "code"]}, "example": {"jid": "120363012345678901@g.us", "inviter": "6281234567890", "code": "ABCDEF", "expiration": 0}}}
+        },
+        "responses": {
+          "200": {"description": "Info grup", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "name": "Grup"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/join-invite": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Gabung grup dengan data undangan",
+        "description": "Bergabung ke grup memakai data undangan (group invite message): jid, inviter, code, expiration.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"jid": {"type": "string"}, "inviter": {"type": "string"}, "code": {"type": "string"}, "expiration": {"type": "integer"}}, "required": ["jid", "inviter", "code"]}, "example": {"jid": "120363012345678901@g.us", "inviter": "6281234567890", "code": "ABCDEF", "expiration": 0}}}
+        },
+        "responses": {
+          "200": {"description": "Bergabung", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "joined": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/sub-groups": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Daftar sub-grup komunitas",
+        "description": "Mengambil daftar sub-grup dari JID komunitas.",
+        "parameters": [{"name": "jid", "in": "query", "required": true, "schema": {"type": "string"}, "example": "120363012345678901@g.us"}],
+        "responses": {
+          "200": {"description": "Daftar sub-grup", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "count": 1, "groups": [{"jid": "123@g.us", "name": "Sub", "is_default_sub": true}]}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/linked-participants": {
+      "get": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Peserta semua grup terhubung",
+        "description": "Mengambil daftar peserta dari semua grup yang terhubung ke komunitas.",
+        "parameters": [{"name": "jid", "in": "query", "required": true, "schema": {"type": "string"}, "example": "120363012345678901@g.us"}],
+        "responses": {
+          "200": {"description": "Daftar peserta", "content": {"application/json": {"example": {"status": true, "data": {"jid": "120363012345678901@g.us", "count": 1, "participants": ["6281234567890@s.whatsapp.net"]}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/link": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Tautkan sub-grup ke komunitas",
+        "description": "Menautkan sub-grup (child) ke komunitas induk (parent).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"parent": {"type": "string"}, "child": {"type": "string"}}, "required": ["parent", "child"]}, "example": {"parent": "120363012345678901@g.us", "child": "120363012345678902@g.us"}}}
+        },
+        "responses": {
+          "200": {"description": "Tertaut", "content": {"application/json": {"example": {"status": true, "data": {"parent": "120363012345678901@g.us", "child": "120363012345678902@g.us", "linked": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/groups/unlink": {
+      "post": {
+        "tags": ["Kontak & Grup"],
+        "summary": "Lepas sub-grup dari komunitas",
+        "description": "Melepas tautan sub-grup (child) dari komunitas induk (parent).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"parent": {"type": "string"}, "child": {"type": "string"}}, "required": ["parent", "child"]}, "example": {"parent": "120363012345678901@g.us", "child": "120363012345678902@g.us"}}}
+        },
+        "responses": {
+          "200": {"description": "Tautan dilepas", "content": {"application/json": {"example": {"status": true, "data": {"parent": "120363012345678901@g.us", "child": "120363012345678902@g.us", "unlinked": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/media/download": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Unduh media dari pesan masuk",
+        "description": "Mengunduh media dari pesan masuk yang tersimpan di inbox (id/seq/message_id) atau dari protobuf waE2E.Message base64 (proto_base64). Set to_file=true + path untuk menyimpan ke file di server. Bila type kosong, tipe media dideteksi otomatis.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"id": {"type": "string", "description": "seq atau message_id pesan inbox"}, "message_id": {"type": "string"}, "proto_base64": {"type": "string", "description": "Protobuf waE2E.Message base64"}, "type": {"type": "string", "enum": ["image", "video", "audio", "document", "sticker"]}, "thumbnail": {"type": "boolean", "default": false}, "to_file": {"type": "boolean", "default": false}, "path": {"type": "string", "description": "Path file di server bila to_file=true"}}, "required": []},
+              "example": {"id": "1", "type": "image"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Media berhasil diunduh", "content": {"application/json": {"example": {"status": true, "data": {"id": "3EB0940AF6694E43A1F0BB", "seq": 1, "media_type": "image", "mimetype": "image/jpeg", "size": 12345, "base64": "..."}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/media/download-path": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Unduh media hanya dengan direct_path",
+        "description": "Mengunduh media dengan direct_path tanpa media key lengkap (DownloadMediaWithOnlyPath).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"direct_path": {"type": "string"}}, "required": ["direct_path"]}, "example": {"direct_path": "/v/t62.7118-24/xxx"}}}
+        },
+        "responses": {
+          "200": {"description": "Media diunduh", "content": {"application/json": {"example": {"status": true, "data": {"direct_path": "/v/t62.7118-24/xxx", "size": 12345, "base64": "..."}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/media/delete": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Hapus media di server WhatsApp",
+        "description": "Menghapus media yang sudah diunggah (DeleteMedia). media_type: image/video/audio/document; file_enc_sha256 base64; enc_handle opsional.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"media_type": {"type": "string", "enum": ["image", "video", "audio", "document"]}, "direct_path": {"type": "string"}, "file_enc_sha256": {"type": "string"}, "enc_handle": {"type": "string"}}, "required": ["media_type", "direct_path", "file_enc_sha256"]}, "example": {"media_type": "image", "direct_path": "/v/t62.7118-24/xxx", "file_enc_sha256": "AAAA"}}}
+        },
+        "responses": {
+          "200": {"description": "Media dihapus", "content": {"application/json": {"example": {"status": true, "data": {"media_type": "image", "direct_path": "/v/t62.7118-24/xxx", "deleted": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/media/retry": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Kirim media retry receipt",
+        "description": "Meminta server mengirim ulang media untuk pesan tertentu (SendMediaRetryReceipt). Media key base64 dari proto pesan.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"chat": {"type": "string"}, "sender": {"type": "string"}, "message_id": {"type": "string"}, "is_from_me": {"type": "boolean"}, "media_key": {"type": "string"}}, "required": ["chat", "message_id", "media_key"]}, "example": {"chat": "6281234567890", "message_id": "3EB0940AF6694E43A1F0BB", "media_key": "AAAA"}}}
+        },
+        "responses": {
+          "200": {"description": "Retry terkirim", "content": {"application/json": {"example": {"status": true, "data": {"chat": "6281234567890@s.whatsapp.net", "sender": "6281234567890@s.whatsapp.net", "message_id": "3EB0940AF6694E43A1F0BB", "sent": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/inbox": {
+      "get": {
+        "tags": ["Antrean & Riwayat"],
+        "summary": "Daftar pesan masuk",
+        "description": "Daftar pesan masuk yang tersimpan di tabel inbox_messages (terbaru dulu). Filter query: chat, type, q, limit, offset.",
+        "parameters": [
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}, "example": 50},
+          {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}, "example": 0},
+          {"name": "chat", "in": "query", "schema": {"type": "string"}, "description": "Filter nomor/JID chat atau pengirim"},
+          {"name": "type", "in": "query", "schema": {"type": "string"}, "description": "Filter message_type (text, image, poll, reaction, dll)"},
+          {"name": "q", "in": "query", "schema": {"type": "string"}, "description": "Pencarian teks/caption/filename/push_name"}
+        ],
+        "responses": {
+          "200": {"description": "Daftar pesan masuk", "content": {"application/json": {"example": {"status": true, "data": {"total": 1, "limit": 50, "offset": 0, "items": [{"seq": 1, "message_id": "3EB0940AF6694E43A1F0BB", "chat": "6281234567890@s.whatsapp.net", "sender": "6281234567890@s.whatsapp.net", "push_name": "Budi", "timestamp": "2026-12-27T03:00:00+07:00", "is_group": false, "is_from_me": false, "message_type": "text", "text": "Halo", "created_at": "2026-12-27T03:00:00+07:00"}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/inbox/{id}": {
+      "get": {
+        "tags": ["Antrean & Riwayat"],
+        "summary": "Detail pesan masuk",
+        "description": "Detail satu pesan masuk berdasarkan message_id atau seq (termasuk proto base64).",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "1"}],
+        "responses": {
+          "200": {"description": "Detail pesan masuk", "content": {"application/json": {"example": {"status": true, "data": {"seq": 1, "message_id": "3EB0940AF6694E43A1F0BB", "chat": "6281234567890@s.whatsapp.net", "sender": "6281234567890@s.whatsapp.net", "message_type": "text", "text": "Halo", "created_at": "2026-12-27T03:00:00+07:00", "proto": "CgVIYWxv"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      },
+      "delete": {
+        "tags": ["Antrean & Riwayat"],
+        "summary": "Hapus pesan masuk",
+        "description": "Menghapus satu pesan masuk dari inbox berdasarkan message_id atau seq.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "1"}],
+        "responses": {
+          "200": {"description": "Pesan masuk dihapus", "content": {"application/json": {"example": {"status": true, "data": {"id": "1", "deleted": true}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/api/inbox/{id}/download": {
+      "post": {
+        "tags": ["Antrean & Riwayat"],
+        "summary": "Unduh media pesan masuk",
+        "description": "Mengunduh media (image/video/audio/document/sticker) dari satu pesan masuk di inbox. Query opsional: type, thumbnail, to_file, path.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "1"},
+          {"name": "type", "in": "query", "schema": {"type": "string"}, "description": "Override tipe media"},
+          {"name": "to_file", "in": "query", "schema": {"type": "boolean"}, "description": "true = simpan ke file"},
+          {"name": "path", "in": "query", "schema": {"type": "string"}, "description": "Path file di server bila to_file=true"}
+        ],
+        "responses": {
+          "200": {"description": "Media berhasil diunduh", "content": {"application/json": {"example": {"status": true, "data": {"id": "3EB0940AF6694E43A1F0BB", "seq": 1, "media_type": "image", "mimetype": "image/jpeg", "size": 12345, "base64": "..."}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/history/sync": {
+      "post": {
+        "tags": ["Event"],
+        "summary": "Minta sinkronisasi riwayat pesan",
+        "description": "Meminta riwayat pesan dari perangkat utama (BuildHistorySyncRequest + SendPeerMessage). count default 50, maks 100. Hasil masuk sebagai event history_sync.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"chat": {"type": "string"}, "message_id": {"type": "string"}, "sender": {"type": "string"}, "is_from_me": {"type": "boolean"}, "timestamp": {"type": "string"}, "count": {"type": "integer", "default": 50}}, "required": ["chat", "message_id"]}, "example": {"chat": "6281234567890", "message_id": "3EB0940AF6694E43A1F0BB", "count": 50}}}
+        },
+        "responses": {
+          "200": {"description": "Permintaan terkirim", "content": {"application/json": {"example": {"status": true, "data": {"requested": true, "count": 50, "id": "3EB0940AF6694E43A1F0BC", "timestamp": "2026-12-27T03:00:05+07:00"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/appstate/fetch": {
+      "post": {
+        "tags": ["Event"],
+        "summary": "Sinkronisasi app state",
+        "description": "Meminta sinkronisasi app state WhatsApp (status chat, kontak, label, dll.). name: critical_block | critical_unblock_low | regular_low | regular_high | regular (default).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string", "default": "regular"}, "full_sync": {"type": "boolean", "default": false}, "only_if_not_synced": {"type": "boolean", "default": false}}, "required": []}, "example": {"name": "regular_high", "full_sync": false}}}
+        },
+        "responses": {
+          "200": {"description": "App state disinkronkan", "content": {"application/json": {"example": {"status": true, "data": {"name": "regular_high", "full_sync": false, "only_if_not_synced": false, "fetched": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/appstate/not-dirty": {
+      "post": {
+        "tags": ["Event"],
+        "summary": "Bersihkan flag dirty app state",
+        "description": "Memanggil MarkNotDirty untuk tipe app state tertentu.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"clean_type": {"type": "string"}, "timestamp": {"type": "string"}}, "required": ["clean_type"]}, "example": {"clean_type": "regular_high"}}}
+        },
+        "responses": {
+          "200": {"description": "Selesai", "content": {"application/json": {"example": {"status": true, "data": {"clean_type": "regular_high", "done": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/sticker-pack": {
+      "get": {
+        "tags": ["Pesan"],
+        "summary": "Info paket stiker",
+        "description": "Mengambil metadata paket stiker beserta daftar stiker di dalamnya (FetchStickerPack).",
+        "parameters": [{"name": "pack_id", "in": "query", "required": true, "schema": {"type": "string"}, "example": "abc123"}],
+        "responses": {
+          "200": {"description": "Info paket stiker", "content": {"application/json": {"example": {"status": true, "data": {"pack_id": "abc123", "name": "Paket", "publisher": "Budi", "sticker_count": 1, "stickers": [{"mimetype": "image/webp", "width": 512, "height": 512, "file_size": 1000, "emojis": ["😀"]}]}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/proxy": {
+      "get": {
+        "tags": ["Sesi"],
+        "summary": "Lihat proxy aktif",
+        "description": "Menampilkan alamat proxy yang terpasang pada sesi ini.",
+        "responses": {
+          "200": {"description": "Proxy aktif", "content": {"application/json": {"example": {"status": true, "data": {"proxy": "socks5://127.0.0.1:1080"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "post": {
+        "tags": ["Sesi"],
+        "summary": "Atur proxy",
+        "description": "Mengatur alamat proxy untuk koneksi WhatsApp (http/https/socks5). Wajib diatur sebelum connect untuk akun baru. Kosong = hapus proxy.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"proxy": {"type": "string", "example": "socks5://127.0.0.1:1080"}, "no_websocket": {"type": "boolean"}, "only_login": {"type": "boolean"}, "no_media": {"type": "boolean"}}, "required": ["proxy"]}, "example": {"proxy": "socks5://127.0.0.1:1080"}}}
+        },
+        "responses": {
+          "200": {"description": "Proxy diatur", "content": {"application/json": {"example": {"status": true, "data": {"proxy": "socks5://127.0.0.1:1080", "options": {"no_websocket": false, "only_login": false, "no_media": false}, "applied": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/passive": {
+      "post": {
+        "tags": ["Sesi"],
+        "summary": "Mode pasif",
+        "description": "Mengatur mode pasif (tidak menerima pesan, tetap tersambung).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"passive": {"type": "boolean", "default": true}}, "required": ["passive"]}, "example": {"passive": true}}}
+        },
+        "responses": {
+          "200": {"description": "Mode pasif diatur", "content": {"application/json": {"example": {"status": true, "data": {"passive": true, "done": true}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/connection/reset": {
+      "post": {
+        "tags": ["Sesi"],
+        "summary": "Reset koneksi",
+        "description": "Mereset koneksi WhatsApp (memutus lalu menyambung ulang otomatis).",
+        "responses": {
+          "200": {"description": "Koneksi direset", "content": {"application/json": {"example": {"status": true, "data": {"reset": true}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/latest-version": {
+      "get": {
+        "tags": ["Info"],
+        "summary": "Versi WhatsApp Web terbaru",
+        "description": "Mengambil versi WhatsApp Web terbaru dari server whatsmeow. Query apply=true untuk langsung memasangnya ke store.",
+        "parameters": [{"name": "apply", "in": "query", "schema": {"type": "boolean"}, "description": "true = langsung pasang ke store"}],
+        "responses": {
+          "200": {"description": "Versi terbaru", "content": {"application/json": {"example": {"status": true, "data": {"found": true, "version": "2.3000.1030000000", "major": 2, "minor": 3000, "patch": 1030000000}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/decrypt/event": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Dekripsi pesan khusus",
+        "description": "Mendekripsi EncReactionMessage / EncCommentMessage / SecretEncryptedMessage dari protobuf waE2E.Message base64. type: reaction (default) | comment | secret.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"chat": {"type": "string"}, "sender": {"type": "string"}, "message_id": {"type": "string"}, "is_from_me": {"type": "boolean"}, "proto_base64": {"type": "string"}, "type": {"type": "string", "enum": ["reaction", "comment", "secret"]}}, "required": ["chat", "message_id", "proto_base64"]}, "example": {"chat": "6281234567890", "message_id": "3EB0940AF6694E43A1F0BB", "proto_base64": "AAAA", "type": "reaction"}}}
+        },
+        "responses": {
+          "200": {"description": "Hasil dekripsi", "content": {"application/json": {"example": {"status": true, "data": {"type": "reaction", "text": "👍", "target_id": "3EB0940AF6694E43A1F0BB", "target_sender": "6281234567890@s.whatsapp.net", "timestamp_ms": 1798321200000}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/send/comment": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Kirim komentar terenkripsi",
+        "description": "Mengenkripsi dan mengirim komentar untuk pesan root (EncryptComment).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"chat": {"type": "string"}, "sender": {"type": "string"}, "message_id": {"type": "string"}, "text": {"type": "string"}, "is_from_me": {"type": "boolean"}}, "required": ["chat", "message_id", "text"]}, "example": {"chat": "6281234567890", "message_id": "3EB0940AF6694E43A1F0BB", "text": "Komentar"}}}
+        },
+        "responses": {
+          "200": {"description": "Komentar terkirim", "content": {"application/json": {"example": {"status": true, "data": {"to": "6281234567890@s.whatsapp.net", "target_id": "3EB0940AF6694E43A1F0BB", "text": "Komentar", "id": "3EB0940AF6694E43A1F0BC", "timestamp": "2026-12-27T03:00:05+07:00"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/send/encrypted-reaction": {
+      "post": {
+        "tags": ["Pesan"],
+        "summary": "Kirim reaksi terenkripsi",
+        "description": "Mengenkripsi dan mengirim reaksi (EncReactionMessage) ke pesan root (EncryptReaction).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "properties": {"chat": {"type": "string"}, "sender": {"type": "string"}, "message_id": {"type": "string"}, "emoji": {"type": "string"}, "is_from_me": {"type": "boolean"}}, "required": ["chat", "message_id", "emoji"]}, "example": {"chat": "6281234567890", "message_id": "3EB0940AF6694E43A1F0BB", "emoji": "👍"}}}
+        },
+        "responses": {
+          "200": {"description": "Reaksi terkirim", "content": {"application/json": {"example": {"status": true, "data": {"to": "6281234567890@s.whatsapp.net", "target_id": "3EB0940AF6694E43A1F0BB", "emoji": "👍", "id": "3EB0940AF6694E43A1F0BC", "timestamp": "2026-12-27T03:00:05+07:00"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
     }
   },
   "components": {

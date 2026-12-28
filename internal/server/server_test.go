@@ -339,6 +339,20 @@ func TestOpenAPISpec(t *testing.T) {
 		"/api/send/read", "/api/send/typing", "/api/send/presence",
 		"/api/send/async", "/api/queue", "/api/queue/retry", "/api/messages", "/api/messages/{id}",
 		"/api/logs", "/api/logs/{id}",
+		"/api/send/sticker", "/api/send/poll", "/api/send/poll-vote", "/api/send/disappearing", "/api/send/disappearing/default",
+		"/api/call/reject", "/api/presence/subscribe",
+		"/api/privacy", "/api/status-privacy", "/api/status-message", "/api/contact-qr", "/api/contact-qr/resolve",
+		"/api/business/profile", "/api/business/resolve-link", "/api/orders/details", "/api/devices",
+		"/api/bots", "/api/bots/profiles", "/api/push/config", "/api/push/register",
+		"/api/receipt/force-active", "/api/send/receipt", "/api/blocklist",
+		"/api/groups/member-add-mode", "/api/groups/description", "/api/groups/info-from-link",
+		"/api/groups/info-from-invite", "/api/groups/join-invite", "/api/groups/sub-groups",
+		"/api/groups/linked-participants", "/api/groups/link", "/api/groups/unlink",
+		"/api/media/download", "/api/media/download-path", "/api/media/delete", "/api/media/retry",
+		"/api/inbox", "/api/inbox/{id}", "/api/inbox/{id}/download",
+		"/api/history/sync", "/api/appstate/fetch", "/api/appstate/not-dirty", "/api/sticker-pack",
+		"/api/proxy", "/api/passive", "/api/connection/reset", "/api/latest-version",
+		"/api/decrypt/event", "/api/send/comment", "/api/send/encrypted-reaction",
 	}
 	for _, p := range wantPaths {
 		if len(spec.Paths[p]) == 0 {

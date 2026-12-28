@@ -8,8 +8,32 @@ import "testing"
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"PORT", "DB_PATH", "API_TOKEN", "APP_NAME", "APP_AUTHOR", "REPO_URL", "MESSAGE_WATERMARK",
-		"WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_EVENTS", "MAX_BODY_MB", "RATE_LIMIT_PER_MIN", "API_KEYS", "AUDIT_LOG", "AUDIT_MAX_ROWS"} {
+		"WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_EVENTS", "MAX_BODY_MB", "RATE_LIMIT_PER_MIN", "API_KEYS", "AUDIT_LOG", "AUDIT_MAX_ROWS",
+		"PROXY_URL", "PROXY_NO_WEBSOCKET", "PROXY_ONLY_LOGIN", "PROXY_NO_MEDIA"} {
 		t.Setenv(k, "")
+	}
+}
+
+func TestLoadProxyConfig(t *testing.T) {
+	clearEnv(t)
+	c := Load()
+	if c.ProxyURL != "" || c.ProxyNoWS || c.ProxyOnlyLogin || c.ProxyNoMedia {
+		t.Fatalf("default proxy harus kosong/nonaktif: %+v", c)
+	}
+	t.Setenv("PROXY_URL", "socks5://127.0.0.1:1080")
+	t.Setenv("PROXY_NO_WEBSOCKET", "true")
+	t.Setenv("PROXY_ONLY_LOGIN", "1")
+	t.Setenv("PROXY_NO_MEDIA", "yes")
+	c = Load()
+	if c.ProxyURL != "socks5://127.0.0.1:1080" {
+		t.Fatalf("ProxyURL = %q", c.ProxyURL)
+	}
+	if !c.ProxyNoWS || !c.ProxyOnlyLogin || !c.ProxyNoMedia {
+		t.Fatalf("flag proxy tidak terbaca: %+v", c)
+	}
+	t.Setenv("PROXY_NO_WEBSOCKET", "false")
+	if Load().ProxyNoWS {
+		t.Fatalf("PROXY_NO_WEBSOCKET=false harus false")
 	}
 }
 

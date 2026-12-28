@@ -22,6 +22,17 @@ func main() {
 	defer mgr.Close()
 	mgr.SetWatermark(cfg.MessageWatermark)
 	mgr.SetAuditMaxRows(cfg.AuditMaxRows)
+	if cfg.ProxyURL != "" {
+		if _, err := mgr.SetProxy(cfg.ProxyURL, wa.ProxyOptions{
+			NoWebsocket: cfg.ProxyNoWS,
+			OnlyLogin:   cfg.ProxyOnlyLogin,
+			NoMedia:     cfg.ProxyNoMedia,
+		}); err != nil {
+			log.Printf("peringatan: gagal mengatur proxy %s: %v", cfg.ProxyURL, err)
+		} else {
+			log.Printf("proxy aktif: %s", cfg.ProxyURL)
+		}
+	}
 	mgr.SetWebhookDispatcher(wa.NewWebhookDispatcherWithEvents(cfg.WebhookURL, cfg.WebhookSecret, cfg.WebhookEvents))
 	if cfg.WebhookURL != "" {
 		if evs := wa.ParseWebhookEvents(cfg.WebhookEvents); len(evs) > 0 {
@@ -44,6 +55,15 @@ func main() {
 		}
 		m.SetWatermark(cfg.MessageWatermark)
 		m.SetAuditMaxRows(cfg.AuditMaxRows)
+		if cfg.ProxyURL != "" {
+			if _, err := m.SetProxy(cfg.ProxyURL, wa.ProxyOptions{
+				NoWebsocket: cfg.ProxyNoWS,
+				OnlyLogin:   cfg.ProxyOnlyLogin,
+				NoMedia:     cfg.ProxyNoMedia,
+			}); err != nil {
+				log.Printf("peringatan: gagal mengatur proxy untuk akun %s: %v", name, err)
+			}
+		}
 		m.SetWebhookDispatcher(wa.NewWebhookDispatcherWithEvents(cfg.WebhookURL, cfg.WebhookSecret, cfg.WebhookEvents))
 	}
 	if names := multi.Names(); len(names) > 1 {
