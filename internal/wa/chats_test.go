@@ -141,6 +141,37 @@ func TestImportHistorySync(t *testing.T) {
 	}
 }
 
+func TestIncomingDirectMessageAppearsInChats(t *testing.T) {
+	m := newTestManager(t)
+	msg := newTestMessageInfo("IN-DM-1", "628777", "628777", false, time.Now())
+	msg.Message = &waE2E.Message{Conversation: proto.String("halo masuk")}
+	m.onMessageEvent(&msg, nil)
+
+	chats, err := m.ListChats(context.Background(), "", 20)
+	if err != nil {
+		t.Fatalf("ListChats: %v", err)
+	}
+	if len(chats) != 1 {
+		t.Fatalf("expected 1 chat, got %d: %+v", len(chats), chats)
+	}
+	c := chats[0]
+	if c.JID != "628777@s.whatsapp.net" || c.IsGroup || c.LastMessage != "halo masuk" || c.LastFromMe || c.Unread != 1 || c.LastSenderName != "Tester" {
+		t.Fatalf("unexpected incoming chat: %+v", c)
+	}
+	msgs, err := m.GetChatMessages(context.Background(), c.JID, 20)
+	if err != nil || len(msgs) != 1 || msgs[0].FromMe || msgs[0].Text != "halo masuk" || msgs[0].SenderName != "Tester" {
+		t.Fatalf("incoming messages = %+v, err=%v", msgs, err)
+	}
+	// Pesan baru masuk berikutnya harus menambah unread dan memperbarui preview.
+	msg2 := newTestMessageInfo("IN-DM-2", "628777", "628777", false, time.Now().Add(time.Second))
+	msg2.Message = &waE2E.Message{Conversation: proto.String("pesan kedua")}
+	m.onMessageEvent(&msg2, nil)
+	chats, _ = m.ListChats(context.Background(), "", 20)
+	if len(chats) != 1 || chats[0].LastMessage != "pesan kedua" || chats[0].Unread != 2 {
+		t.Fatalf("setelah pesan kedua: %+v", chats)
+	}
+}
+
 func TestChatInfoUnknownDM(t *testing.T) {
 	m := newTestManager(t)
 	info, err := m.GetChatInfo(context.Background(), "628555@s.whatsapp.net")
