@@ -41,7 +41,7 @@ const docsHTML = `<!DOCTYPE html>
 <body>
 <header class="wa-header">
   <div class="wa-title">{{APP_NAME}} <span>(whatsmeow)</span></div>
-  <div class="wa-sub">Dokumentasi API interaktif dengan Swagger UI. Klik <b>Authorize</b> untuk mengisi API token, lalu <b>Try it out</b> untuk mencoba endpoint.</div>
+  <div class="wa-sub">Dokumentasi API interaktif dengan Swagger UI. Klik <b>Authorize</b> untuk mengisi API token, lalu <b>Try it out</b> untuk mencoba endpoint. &mdash; <a href="/dashboard">Buka dashboard</a></div>
   <div class="wa-sub">{{WATERMARK}} &mdash; dibuat oleh {{APP_AUTHOR}} &mdash; <a href="{{REPO_URL}}" target="_blank" rel="noopener">{{REPO_URL}}</a></div>
 </header>
 

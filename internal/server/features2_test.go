@@ -141,32 +141,36 @@ func TestAuditLogCanBeDisabled(t *testing.T) {
 	}
 }
 
-// ---- Fitur 5: halaman /login ----
+// ---- Fitur 5: /login dialihkan ke /dashboard ----
 
-func TestLoginPagePublic(t *testing.T) {
+func TestLoginRedirectsToDashboard(t *testing.T) {
 	srv, cleanup := newTestServerWithConfig(t, config.Config{APIToken: "rahasia123"})
 	defer cleanup()
 	h := srv.Handler()
 
-	rec := doRequest(h, http.MethodGet, "/login", "", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /login = %d, want 200", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
-		t.Fatalf("Content-Type /login = %q", ct)
-	}
-	body := rec.Body.String()
-	for _, want := range []string{"WA API", "/api/qr.png", "/api/login/pair", "/api/login/qr", "/api/status", "/api/logout",
-		"Yoganugroho387", "https://github.com/Yoganugroho387/wa-api", "WA API by Yoganugroho387"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("/login tidak memuat %q", want)
+	for _, path := range []string{"/login", "/login/"} {
+		rec := doRequest(h, http.MethodGet, path, "", nil)
+		if rec.Code != http.StatusFound {
+			t.Fatalf("GET %s = %d, want 302", path, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != "/dashboard" {
+			t.Fatalf("GET %s Location = %q, want /dashboard", path, loc)
+		}
+		// Halaman login publik tidak lagi boleh mengirim QR/status/logout atau token.
+		body := rec.Body.String()
+		for _, banned := range []string{"/api/qr.png", "/api/login/pair", "/api/login/qr", "/api/logout", "rahasia123"} {
+			if strings.Contains(body, banned) {
+				t.Fatalf("/login tidak boleh memuat %q", banned)
+			}
 		}
 	}
-	if strings.Contains(body, "{{") {
-		t.Fatalf("/login masih mengandung placeholder")
-	}
-	if strings.Contains(body, "rahasia123") {
-		t.Fatalf("/login tidak boleh memuat token API")
+
+	// API tetap wajib token/sesi meski /login publik.
+	for _, path := range []string{"/api/status", "/api/qr.png", "/api/logout"} {
+		rec := doRequest(h, http.MethodGet, path, "", nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s tanpa token = %d, want 401", path, rec.Code)
+		}
 	}
 }
 
@@ -520,7 +524,7 @@ func TestRootListsNewFeatures(t *testing.T) {
 	srv, cleanup := newTestServer(t, "")
 	defer cleanup()
 	rec := doRequest(srv.Handler(), http.MethodGet, "/", "", nil)
-	for _, want := range []string{"audit_log", "multi_account", "login_page", "queue_resume", "queue_retry",
+	for _, want := range []string{"audit_log", "multi_account", "web_dashboard", "queue_resume", "queue_retry",
 		"webhook_events_filter", "webhook_deliveries", "webhook_retry", "group_join_requests",
 		"send_link_preview", "send_video", "send_audio", "send_document", "send_read", "send_typing", "send_presence"} {
 		if !strings.Contains(rec.Body.String(), `"`+want+`"`) {

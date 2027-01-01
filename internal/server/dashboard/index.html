@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{APP_NAME}} - Dashboard</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f1f4f1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/dashboard/app.css">
+</head>
+<body>
+
+<div id="loginView" class="login-wrap" hidden>
+  <div class="auth-shell">
+    <section class="auth-aside">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5Z"/><path d="M8.5 9.2c.4 3 2.4 5 5.4 5.4"/></svg></span>
+        <span><strong>{{APP_NAME}}</strong><small>whatsapp api</small></span>
+      </div>
+      <div class="auth-aside-body">
+        <p class="eyebrow">Dashboard API</p>
+        <h2>Kelola WhatsApp API dari satu tempat.</h2>
+        <p>Hubungkan akun, kirim pesan, pantau inbox dan webhook tanpa menyentuh terminal.</p>
+        <ul class="auth-points">
+          <li><span aria-hidden="true">1</span>Login QR &amp; kode pairing</li>
+          <li><span aria-hidden="true">2</span>Multi akun WhatsApp dalam satu server</li>
+          <li><span aria-hidden="true">3</span>Antrean, event, dan webhook</li>
+        </ul>
+      </div>
+      <p class="auth-aside-foot">{{WATERMARK}}</p>
+    </section>
+    <section class="auth-main">
+      <div class="login-card">
+        <p class="eyebrow">Masuk dashboard</p>
+        <h1>Selamat datang kembali</h1>
+        <p class="login-sub">Gunakan akun dashboard yang diatur lewat environment server.</p>
+        <form id="loginForm" autocomplete="off">
+          <div class="field">
+            <label for="userInput">Username</label>
+            <input id="userInput" type="text" placeholder="admin" autocomplete="username" required>
+          </div>
+          <div class="field">
+            <label for="passInput">Password</label>
+            <input id="passInput" type="password" placeholder="••••••••" autocomplete="current-password" required>
+          </div>
+          <button type="submit" class="btn primary block" id="loginBtn">Masuk</button>
+          <p class="form-msg" id="loginMsg" role="alert"></p>
+        </form>
+        <p class="login-note">Username dan password diatur lewat environment <code>DASHBOARD_USERNAME</code> dan <code>DASHBOARD_PASSWORD</code></p>
+      </div>
+      <footer class="login-foot">{{WATERMARK}} &middot; <a href="{{REPO_URL}}" target="_blank" rel="noopener">GitHub</a></footer>
+    </section>
+  </div>
+</div>
+
+<div id="appView" class="app" hidden>
+  <aside id="sidebar" class="sidebar" aria-label="Navigasi dashboard">
+    <div class="side-head">
+      <a class="brand" href="/dashboard">
+        <span class="brand-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5Z"/><path d="M8.5 9.2c.4 3 2.4 5 5.4 5.4"/></svg></span>
+        <span><strong>{{APP_NAME}}</strong><small>whatsapp api</small></span>
+      </a>
+      <button type="button" class="icon-btn only-mobile" id="sideClose" aria-label="Tutup menu">&times;</button>
+    </div>
+    <nav class="nav" id="nav" aria-label="Menu dashboard">
+      <p class="nav-label">Utama</p>
+      <button type="button" class="nav-item" data-page="ringkasan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.8"/><rect x="14" y="3" width="7" height="5" rx="1.8"/><rect x="14" y="12" width="7" height="9" rx="1.8"/><rect x="3" y="16" width="7" height="5" rx="1.8"/></svg>
+        Ringkasan
+      </button>
+      <button type="button" class="nav-item" data-page="chat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5Z"/><path d="M8.2 9.4h7.6M8.2 12.6h5"/></svg>
+        Chat
+      </button>
+      <button type="button" class="nav-item" data-page="kirim">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2.5 10.5 13.5"/><path d="M21.5 2.5 14.8 21l-4.3-7.5L3 9.2Z"/></svg>
+        Kirim pesan
+      </button>
+      <p class="nav-label">Data</p>
+      <button type="button" class="nav-item" data-page="inbox">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13l2.5 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Z"/></svg>
+        Inbox
+      </button>
+      <button type="button" class="nav-item" data-page="grup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 20a6.2 6.2 0 0 1 12.4 0"/><path d="M16 5.2a3 3 0 0 1 0 5.6"/><path d="M17.6 14.4A6 6 0 0 1 21.2 20"/></svg>
+        Grup
+      </button>
+      <button type="button" class="nav-item" data-page="riwayat">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 7.5V12l3 2"/></svg>
+        Antrean &amp; riwayat
+      </button>
+      <p class="nav-label">WhatsApp</p>
+      <button type="button" class="nav-item" data-page="akun">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>
+        Akun WhatsApp
+      </button>
+      <p class="nav-label">Sistem</p>
+      <button type="button" class="nav-item" data-page="event">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg>
+        Event &amp; webhook
+      </button>
+      <button type="button" class="nav-item" data-page="log">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6Z"/><path d="M15 3v4h4"/><path d="M9 12h7M9 16h7"/></svg>
+        Audit log
+      </button>
+    </nav>
+    <div class="side-promo">
+      <p class="eyebrow">Dokumentasi</p>
+      <strong>Semua endpoint siap pakai</strong>
+      <p>Contoh request, response, dan Swagger UI untuk integrasi aplikasi Anda.</p>
+      <a class="btn block" href="/docs" target="_blank" rel="noopener">Buka dokumentasi</a>
+    </div>
+    <div class="side-foot">
+      <div class="side-user">
+        <span class="avatar" id="userAvatar" aria-hidden="true">A</span>
+        <div><strong id="userLabel">admin</strong><small>Administrator</small></div>
+      </div>
+      <button type="button" class="icon-btn" id="dashLogout" title="Keluar dari dashboard" aria-label="Keluar dari dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+      </button>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" class="icon-btn only-mobile" id="menuBtn" aria-label="Buka menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 7h18M3 12h18M3 17h18"/></svg></button>
+        <div class="top-title"><h1 id="pageTitle">Ringkasan</h1><p id="pageSub">Status koneksi dan aktifitas terbaru</p></div>
+      </div>
+      <div class="topbar-right">
+        <label class="account-pick" title="Pilih akun WhatsApp aktif">
+          <span class="account-pick-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span>
+          <span class="account-pick-label">Akun</span>
+          <select id="accountSelect" aria-label="Pilih akun WhatsApp"></select>
+        </label>
+        <span class="pill" id="connPill">memuat...</span>
+        <button type="button" class="icon-btn" id="refreshBtn" title="Muat ulang halaman" aria-label="Muat ulang halaman">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <span class="top-avatar" id="topAvatar" aria-hidden="true">A</span>
+      </div>
+    </header>
+    <main id="view" class="view" tabindex="-1"></main>
+    <footer class="foot">{{WATERMARK}} &middot; <a href="{{REPO_URL}}" target="_blank" rel="noopener">GitHub</a></footer>
+  </div>
+  <nav class="bottom-nav" aria-label="Navigasi cepat">
+    <button type="button" class="bn-item" data-page="ringkasan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.8"/><rect x="14" y="3" width="7" height="5" rx="1.8"/><rect x="14" y="12" width="7" height="9" rx="1.8"/><rect x="3" y="16" width="7" height="5" rx="1.8"/></svg><span>Ringkasan</span></button>
+    <button type="button" class="bn-item" data-page="chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.4L3 20.5l1.7-5.4A8.4 8.4 0 1 1 21 11.5Z"/><path d="M8.2 9.4h7.6M8.2 12.6h5"/></svg><span>Chat</span></button>
+    <button type="button" class="bn-item" data-page="inbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13l2.5 8v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5Z"/></svg><span>Inbox</span></button>
+    <button type="button" class="bn-item" data-page="akun"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg><span>Akun</span></button>
+    <button type="button" class="bn-item" id="bnMenu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Menu</span></button>
+  </nav>
+</div>
+
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="modalTitle"></h2>
+      <button type="button" class="btn sm" id="modalClose">Tutup</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="/dashboard/app.js" defer></script>
+</body>
+</html>

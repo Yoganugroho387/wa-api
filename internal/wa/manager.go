@@ -37,9 +37,11 @@ type Manager struct {
 	queue     *MessageQueue
 
 	mu        sync.RWMutex
-	state     string // disconnected | connecting | qr | pair | connected | logged_out
+	state     string // disconnected | connecting | qr | pair | connected | logged_out | error
 	qrCode    string
 	qrPNG     []byte
+	qrEvent   string // waiting | code | timeout | stopped | error | success
+	qrMessage string
 	pairCode  string
 	connected bool
 	lastError string
@@ -55,11 +57,26 @@ type Manager struct {
 	qrMu     sync.Mutex
 	activeQR *QRSession
 
+	// Cache daftar grup untuk menu chat (diambil dari WhatsApp secara berkala).
+	groupCacheMu sync.Mutex
+	groupCache   []groupCacheEntry
+	groupCacheAt time.Time
+
 	// Batas jumlah baris audit_logs (0 = tanpa pemangkasan).
 	auditMaxRows int
 
 	// Alamat proxy aktif (PROXY_URL / SetProxy).
 	proxyURL string
+}
+
+// groupCacheEntry menyimpan ringkasan grup untuk daftar chat.
+type groupCacheEntry struct {
+	JID              string
+	Name             string
+	Topic            string
+	ParticipantCount int
+	Locked           bool
+	Announce         bool
 }
 
 // defaultAuditMaxRows adalah jumlah maksimal baris audit log default.
@@ -241,6 +258,10 @@ func NewManager(dbPath, _ string) (*Manager, error) {
 		_ = container.Close()
 		return nil, err
 	}
+	if err := m.initChatStore(); err != nil {
+		_ = container.Close()
+		return nil, err
+	}
 	if err := m.initAuditStore(); err != nil {
 		_ = container.Close()
 		return nil, err
@@ -269,19 +290,44 @@ func (m *Manager) attachHandlers() {
 		switch v := evt.(type) {
 		// Koneksi & sesi
 		case *events.Connected:
+			m.mu.Lock()
 			m.connected = true
-			m.setState("connected", "")
+			hasSession := m.client.Store.ID != nil
+			m.mu.Unlock()
+			if hasSession {
+				m.setState("connected", "")
+			} else {
+				// Koneksi websocket pra-login (alur QR / pairing): jangan tandai
+				// sesi sebagai "connected" sebelum perangkat benar-benar tertaut.
+				m.mu.Lock()
+				if m.state == "" || m.state == "disconnected" {
+					m.state = "connecting"
+					m.lastEvent = time.Now()
+				}
+				m.mu.Unlock()
+			}
 			m.recordEvent("connected", "terhubung ke WhatsApp")
 		case *events.Disconnected:
+			m.mu.Lock()
 			m.connected = false
-			m.setState("disconnected", "")
+			state := m.state
+			m.mu.Unlock()
+			if state != "error" {
+				// Pesan error terakhir (mis. kode pairing gagal) dipertahankan
+				// sampai pengguna mencoba lagi.
+				m.setState("disconnected", "")
+			}
 			m.recordEvent("disconnected", "terputus dari WhatsApp")
 		case *events.StreamReplaced:
+			m.mu.Lock()
 			m.connected = false
+			m.mu.Unlock()
 			m.setState("disconnected", "stream digantikan instance lain")
 			m.recordEvent("stream_replaced", "stream digantikan instance lain")
 		case *events.LoggedOut:
+			m.mu.Lock()
 			m.connected = false
+			m.mu.Unlock()
 			m.setState("logged_out", "bot dikeluarkan dari perangkat tertaut")
 			m.recordEvent("logged_out", "WhatsApp logout: "+v.Reason.String())
 		case *events.KeepAliveTimeout:
@@ -627,6 +673,13 @@ func (m *Manager) onMessageEvent(v *events.Message, pollVote *waE2E.PollVoteMess
 		} else {
 			m.log.Errorf("gagal menyimpan pesan masuk: %v", err)
 		}
+		if parsed.MessageType != "reaction" {
+			unread := 0
+			if !info.IsFromMe {
+				unread = 1
+			}
+			m.touchChat(info.Chat.String(), info.Sender.String(), info.PushName, parsed.MessageType, text, ev.Time, info.IsFromMe, unread)
+		}
 	}
 
 	stored := m.events.AddEvent(ev)
@@ -649,9 +702,7 @@ func (m *Manager) setState(state, errMsg string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.state = state
-	if errMsg != "" {
-		m.lastError = errMsg
-	}
+	m.lastError = errMsg
 	m.lastEvent = time.Now()
 }
 
@@ -681,11 +732,26 @@ func (m *Manager) Connect() error {
 	return nil
 }
 
-// Disconnect memutus koneksi tanpa logout.
+// Disconnect memutus koneksi tanpa logout sekaligus menghentikan alur QR aktif.
 func (m *Manager) Disconnect() {
+	m.qrMu.Lock()
+	sess := m.detachQR()
+	m.qrMu.Unlock()
+	if sess != nil {
+		sess.cancel()
+	}
 	if m.client != nil && m.client.IsConnected() {
 		m.client.Disconnect()
 	}
+	m.mu.Lock()
+	m.qrCode = ""
+	m.qrPNG = nil
+	m.pairCode = ""
+	if m.qrEvent == "waiting" || m.qrEvent == "code" {
+		m.qrEvent = "stopped"
+		m.qrMessage = "QR dihentikan. Klik \"Tampilkan QR\" untuk memulai lagi."
+	}
+	m.mu.Unlock()
 	m.setState("disconnected", "")
 }
 
@@ -736,8 +802,13 @@ func (m *Manager) GetStatus() Status {
 		Proxy:      m.GetProxy(),
 		UptimeSecs: int64(time.Since(m.startedAt).Seconds()),
 	}
-	if st.Connected && st.State != "connected" {
+	if st.Connected && st.LoggedIn && st.State != "connected" {
 		st.State = "connected"
+	}
+	if !st.LoggedIn && st.State == "connected" {
+		// Websocket bisa tersambung sebelum login (QR / pairing); state itu
+		// bukan sesi WhatsApp yang siap dipakai.
+		st.State = "connecting"
 	}
 	if m.client.Store.ID != nil {
 		st.JID = m.client.Store.ID.String()

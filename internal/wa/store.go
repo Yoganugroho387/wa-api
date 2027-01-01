@@ -188,6 +188,9 @@ func (m *Manager) recordSent(toInput, toJID, msgType, content, replyTo, batchID,
 	}); err != nil {
 		m.log.Errorf("gagal menyimpan riwayat pesan: %v", err)
 	}
+	if msgType != "reaction" {
+		m.touchChat(toJID, "", "", msgType, chatMessagePreview(msgType, content, "", ""), ts, true, 0)
+	}
 }
 
 // recordFailed menyimpan pesan yang gagal dikirim (status failed).

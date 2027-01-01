@@ -5,7 +5,7 @@
 #   docker compose up -d --build
 #   docker compose logs -f
 #
-# Lalu buka halaman login di http://localhost:8080/login
+# Lalu buka dashboard di http://localhost:8080/dashboard
 # atau dokumentasi API di http://localhost:8080/docs
 
 services:
@@ -33,6 +33,9 @@ services:
       WEBHOOK_EVENTS: ${WEBHOOK_EVENTS:-}
       AUDIT_LOG: ${AUDIT_LOG:-true}
       AUDIT_MAX_ROWS: ${AUDIT_MAX_ROWS:-5000}
+      # Login dashboard web (/dashboard): username & password dari env.
+      DASHBOARD_USERNAME: ${DASHBOARD_USERNAME:-admin}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
     volumes:
       - wa-data:/app/data
 

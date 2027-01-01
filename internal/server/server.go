@@ -21,13 +21,14 @@ import (
 
 // Server membungkus HTTP server + dependency.
 type Server struct {
-	httpServer *http.Server
-	mgr        *wa.Manager // akun default (alias dari multi.Default())
-	multi      *wa.MultiManager
-	cfg        config.Config
-	keys       []apiKey
-	limiter    *rateLimiter
-	mux        *http.ServeMux
+	httpServer   *http.Server
+	mgr          *wa.Manager // akun default (alias dari multi.Default())
+	multi        *wa.MultiManager
+	cfg          config.Config
+	keys         []apiKey
+	limiter      *rateLimiter
+	dashSessions *dashboardSessionStore
+	mux          *http.ServeMux
 }
 
 // LoadConfig membaca konfigurasi dari environment.
@@ -88,11 +89,12 @@ func New(mgr *wa.Manager, cfg config.Config) *Server {
 func newServerWithMulti(multi *wa.MultiManager, cfg config.Config) *Server {
 	cfg = config.ApplyDefaults(cfg)
 	s := &Server{
-		mgr:     multi.Default(),
-		multi:   multi,
-		cfg:     cfg,
-		keys:    ParseAPIKeys(cfg.APIKeys),
-		limiter: newRateLimiter(cfg.RateLimitPerMin),
+		mgr:          multi.Default(),
+		multi:        multi,
+		cfg:          cfg,
+		keys:         ParseAPIKeys(cfg.APIKeys),
+		limiter:      newRateLimiter(cfg.RateLimitPerMin),
+		dashSessions: newDashboardSessionStore(dashSessionTTL),
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)

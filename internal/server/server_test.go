@@ -350,6 +350,7 @@ func TestOpenAPISpec(t *testing.T) {
 		"/api/groups/linked-participants", "/api/groups/link", "/api/groups/unlink",
 		"/api/media/download", "/api/media/download-path", "/api/media/delete", "/api/media/retry",
 		"/api/inbox", "/api/inbox/{id}", "/api/inbox/{id}/download",
+		"/api/chats", "/api/chats/messages", "/api/chats/info", "/api/chats/read",
 		"/api/history/sync", "/api/appstate/fetch", "/api/appstate/not-dirty", "/api/sticker-pack",
 		"/api/proxy", "/api/passive", "/api/connection/reset", "/api/latest-version",
 		"/api/decrypt/event", "/api/send/comment", "/api/send/encrypted-reaction",

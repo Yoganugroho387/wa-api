@@ -40,6 +40,13 @@ func authFromContext(r *http.Request) authInfo {
 	return authInfo{}
 }
 
+// setAuthInfo mengisi info autentikasi yang dibaca loggingMiddleware (audit log).
+func setAuthInfo(r *http.Request, info authInfo) {
+	if holder, ok := r.Context().Value(authCtxKey{}).(*authInfoHolder); ok && holder != nil {
+		holder.info = info
+	}
+}
+
 // clientIP mengambil IP klien dari RemoteAddr (tanpa port).
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -142,8 +149,9 @@ func roleAllows(role, method string) bool {
 	}
 }
 
-// authMiddleware memeriksa API token (API_TOKEN / API_KEYS).
-// Endpoint publik: /, /health, /docs, /openapi.json, /login, dan aset /swagger-ui/*.
+// authMiddleware memeriksa API token (API_TOKEN / API_KEYS) atau sesi cookie dashboard.
+// Endpoint publik: /, /health, /docs, /dashboard, /openapi.json, /login (redirect ke /dashboard),
+// aset /swagger-ui/*, /dashboard/*, dan endpoint login/logout/session dashboard /api/dashboard/*.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if len(s.keys) == 0 && s.cfg.APIToken == "" {
@@ -151,8 +159,16 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		p := r.URL.Path
-		if p == "/" || p == "/health" || p == "/docs" || p == "/openapi.json" || p == "/login" ||
-			strings.HasPrefix(p, "/swagger-ui/") || strings.HasPrefix(p, "/api/public") {
+		if p == "/" || p == "/health" || p == "/docs" || p == "/dashboard" || p == "/openapi.json" || p == "/login" || p == "/login/" ||
+			strings.HasPrefix(p, "/swagger-ui/") || strings.HasPrefix(p, "/dashboard/") ||
+			strings.HasPrefix(p, "/api/dashboard/") || strings.HasPrefix(p, "/api/public") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// Sesi login dashboard (cookie HttpOnly) berlaku sebagai admin.
+		if user, ok := s.dashboardSessionUser(r); ok {
+			setAuthInfo(r, authInfo{KeyName: "dashboard:" + user, Role: "admin"})
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -184,11 +200,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		info := authInfo{KeyName: name, Role: role}
-		if holder, ok := r.Context().Value(authCtxKey{}).(*authInfoHolder); ok && holder != nil {
-			holder.info = info
-		} else {
-			r = r.WithContext(context.WithValue(r.Context(), authCtxKey{}, info))
-		}
+		setAuthInfo(r, info)
 		if !roleAllows(role, r.Method) {
 			fail(w, http.StatusForbidden, "token dengan role "+role+" tidak boleh mengakses "+r.Method+" "+p)
 			return

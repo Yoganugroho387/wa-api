@@ -73,7 +73,8 @@ const openapiTemplate = `{
                     "watermark": "WA API by Yoganugroho387",
                     "repo": "https://github.com/Yoganugroho387/wa-api",
                     "version": "1.0.0",
-                    "docs": "/docs"
+                    "docs": "/docs",
+                    "dashboard": "/dashboard"
                   }
                 }
               }
@@ -130,11 +131,79 @@ const openapiTemplate = `{
     "/login": {
       "get": {
         "tags": ["Info"],
-        "summary": "Halaman login WhatsApp",
-        "description": "Halaman HTML sederhana untuk login WhatsApp: status koneksi, QR live (auto refresh), pairing code, dan logout. Token API dan nama akun diisi di halaman dan disimpan di sessionStorage browser.",
+        "summary": "Redirect ke dashboard",
+        "description": "Halaman login WhatsApp terpisah sudah tidak disediakan. Semua login (dashboard maupun WhatsApp QR/pairing) dilakukan lewat /dashboard, dan /login dialihkan (302) ke /dashboard.",
         "security": [],
         "responses": {
-          "200": {"description": "Halaman HTML login", "content": {"text/html": {"schema": {"type": "string"}}}}
+          "302": {"description": "Redirect ke /dashboard", "headers": {"Location": {"schema": {"type": "string", "example": "/dashboard"}}}}
+        }
+      }
+    },
+    "/dashboard": {
+      "get": {
+        "tags": ["Info"],
+        "summary": "Dashboard web",
+        "description": "Dashboard web mandiri (HTML+CSS+JS di-embed ke binary) dengan desain hijau dan responsif mobile. Login memakai username & password dari env DASHBOARD_USERNAME / DASHBOARD_PASSWORD; sesi disimpan di cookie HttpOnly (wa_dash_session). Berisi ringkasan status, login WhatsApp QR/pairing, kirim pesan, inbox, grup, event & webhook, antrean & riwayat, multi akun, dan audit log.",
+        "security": [],
+        "responses": {
+          "200": {"description": "Halaman dashboard", "content": {"text/html": {"schema": {"type": "string"}}}}
+        }
+      }
+    },
+    "/api/dashboard/login": {
+      "post": {
+        "tags": ["Info"],
+        "summary": "Login dashboard web",
+        "description": "Login dashboard memakai username & password dari environment (DASHBOARD_USERNAME, DASHBOARD_PASSWORD). Jika berhasil, server mengirim cookie sesi HttpOnly wa_dash_session yang berlaku sebagai admin untuk endpoint API.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {"type": "string"},
+                  "password": {"type": "string"}
+                }
+              },
+              "example": {"username": "admin", "password": "rahasia"}
+            }
+          }
+        },
+        "responses": {
+          "200": {"description": "Login berhasil + Set-Cookie sesi"},
+          "401": {"description": "Username atau password salah"},
+          "503": {"description": "DASHBOARD_PASSWORD belum diatur di environment"}
+        }
+      }
+    },
+    "/api/dashboard/logout": {
+      "post": {
+        "tags": ["Info"],
+        "summary": "Logout dashboard web",
+        "description": "Menghapus sesi dashboard di server dan cookie wa_dash_session.",
+        "security": [],
+        "responses": {
+          "200": {"description": "Berhasil logout"}
+        }
+      }
+    },
+    "/api/dashboard/session": {
+      "get": {
+        "tags": ["Info"],
+        "summary": "Cek sesi dashboard web",
+        "description": "Mengembalikan status login dashboard: authenticated, user (bila login), dan configured (apakah DASHBOARD_PASSWORD sudah diatur).",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Status sesi dashboard",
+            "content": {
+              "application/json": {
+                "example": {"status": true, "data": {"authenticated": true, "user": "admin", "configured": true}}
+              }
+            }
+          }
         }
       }
     },
@@ -207,7 +276,7 @@ const openapiTemplate = `{
       "get": {
         "tags": ["Sesi"],
         "summary": "QR terakhir",
-        "description": "Ambil QR terakhir (string + data URL PNG base64).",
+        "description": "Ambil QR terakhir (string + data URL PNG base64) beserta status alur: event=code (QR siap), waiting (menyiapkan), timeout (kedaluwarsa), stopped, error, atau none (404). Saat timeout/error gambar QR lama sudah dikosongkan.",
         "responses": {
           "200": {"description": "QR tersedia", "content": {"application/json": {"example": {"status": true, "data": {"event": "code", "qr": "2@abc...", "qr_png": "data:image/png;base64,..."}}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -231,7 +300,7 @@ const openapiTemplate = `{
       "post": {
         "tags": ["Sesi"],
         "summary": "Login pairing code",
-        "description": "Minta kode pairing 8 digit untuk nomor tertentu (tanpa scan QR).",
+        "description": "Minta kode pairing 8 digit untuk nomor tertentu (tanpa scan QR). Nomor format lokal Indonesia (0812...) otomatis dinormalisasi ke 62812....",
         "requestBody": {
           "required": true,
           "content": {
@@ -1874,6 +1943,66 @@ const openapiTemplate = `{
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/chats": {
+      "get": {
+        "tags": ["Chat"],
+        "summary": "Daftar chat WhatsApp",
+        "description": "Daftar chat pribadi dan grup (gaya WhatsApp) beserta pesan terakhir, unread, pinned. Sumber: inbox_messages, riwayat keluar, sinkronisasi riwayat, dan daftar grup yang diikuti. Query: q (cari nama/pesan), limit.",
+        "parameters": [
+          {"name": "q", "in": "query", "schema": {"type": "string"}, "description": "Pencarian nama, JID, atau pesan terakhir"},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 100}, "example": 100}
+        ],
+        "responses": {
+          "200": {"description": "Daftar chat", "content": {"application/json": {"example": {"status": true, "data": {"total": 2, "connected": true, "chats": [{"jid": "6281234567890@s.whatsapp.net", "name": "Budi", "is_group": false, "last_message": "Halo", "last_message_type": "text", "last_message_at": "2026-12-27T03:00:00Z", "last_from_me": false, "unread": 1, "pinned": false, "archived": false}, {"jid": "120363012345678901@g.us", "name": "Grup Contoh", "is_group": true, "last_message": "Rapat jam 3", "last_from_me": true, "unread": 0, "pinned": false, "archived": false}]}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/chats/messages": {
+      "get": {
+        "tags": ["Chat"],
+        "summary": "Pesan dalam chat",
+        "description": "Pesan pada satu chat (pribadi atau grup) urut lama ke baru, gabungan pesan masuk dan keluar.",
+        "parameters": [
+          {"name": "chat", "in": "query", "required": true, "schema": {"type": "string"}, "example": "6281234567890@s.whatsapp.net"},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 50}, "example": 50}
+        ],
+        "responses": {
+          "200": {"description": "Pesan chat", "content": {"application/json": {"example": {"status": true, "data": {"chat": "6281234567890@s.whatsapp.net", "total": 2, "connected": true, "messages": [{"seq": 1, "id": "3EB0940AF6694E43A1F0BB", "chat": "6281234567890@s.whatsapp.net", "sender": "6281234567890@s.whatsapp.net", "sender_name": "Budi", "from_me": false, "is_group": false, "type": "text", "text": "Halo", "timestamp": "2026-12-27T03:00:00Z"}]}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/chats/info": {
+      "get": {
+        "tags": ["Chat"],
+        "summary": "Info chat / grup",
+        "description": "Detail satu chat. Untuk grup menyertakan info grup dan daftar anggota (nama, JID, admin).",
+        "parameters": [
+          {"name": "chat", "in": "query", "required": true, "schema": {"type": "string"}, "example": "120363012345678901@g.us"}
+        ],
+        "responses": {
+          "200": {"description": "Info chat", "content": {"application/json": {"example": {"status": true, "data": {"jid": "6281234567890@s.whatsapp.net", "name": "Budi", "is_group": false, "phone": "6281234567890", "push_name": "Budi"}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/api/chats/read": {
+      "post": {
+        "tags": ["Chat"],
+        "summary": "Tandai chat dibaca",
+        "description": "Mengosongkan hitungan belum dibaca (unread) untuk satu chat.",
+        "requestBody": {"required": true, "content": {"application/json": {"example": {"chat": "6281234567890@s.whatsapp.net"}}}},
+        "responses": {
+          "200": {"description": "Chat ditandai dibaca", "content": {"application/json": {"example": {"status": true, "data": {"chat": "6281234567890@s.whatsapp.net", "unread": 0}}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
         }
       }
     },

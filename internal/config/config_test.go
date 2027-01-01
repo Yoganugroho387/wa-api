@@ -9,8 +9,25 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"PORT", "DB_PATH", "API_TOKEN", "APP_NAME", "APP_AUTHOR", "REPO_URL", "MESSAGE_WATERMARK",
 		"WEBHOOK_URL", "WEBHOOK_SECRET", "WEBHOOK_EVENTS", "MAX_BODY_MB", "RATE_LIMIT_PER_MIN", "API_KEYS", "AUDIT_LOG", "AUDIT_MAX_ROWS",
-		"PROXY_URL", "PROXY_NO_WEBSOCKET", "PROXY_ONLY_LOGIN", "PROXY_NO_MEDIA"} {
+		"PROXY_URL", "PROXY_NO_WEBSOCKET", "PROXY_ONLY_LOGIN", "PROXY_NO_MEDIA", "DASHBOARD_USERNAME", "DASHBOARD_PASSWORD"} {
 		t.Setenv(k, "")
+	}
+}
+
+func TestLoadDashboardConfig(t *testing.T) {
+	clearEnv(t)
+	c := Load()
+	if c.DashboardUsername != "admin" {
+		t.Fatalf("DASHBOARD_USERNAME default = %q, want admin", c.DashboardUsername)
+	}
+	if c.DashboardPassword != "" {
+		t.Fatalf("DASHBOARD_PASSWORD default harus kosong")
+	}
+	t.Setenv("DASHBOARD_USERNAME", "operator")
+	t.Setenv("DASHBOARD_PASSWORD", "rahasia-dash")
+	c = Load()
+	if c.DashboardUsername != "operator" || c.DashboardPassword != "rahasia-dash" {
+		t.Fatalf("env dashboard tidak terbaca: %+v", c)
 	}
 }
 

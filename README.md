@@ -11,8 +11,31 @@ Repository: https://github.com/Yoganugroho387/wa-api
 
 ---
 
+## Tampilan Dashboard
+
+Dashboard web mandiri di `/dashboard`: login username & password dari environment, tampilan SaaS, dan tetap mendukung multi akun WhatsApp dalam satu server.
+
+| Ringkasan | Chat |
+| --- | --- |
+| ![Dashboard - Ringkasan](docs/screenshots/dashboard-ringkasan.png) | ![Dashboard - Chat](docs/screenshots/dashboard-chat.png) |
+
+| Kirim pesan | Akun WhatsApp |
+| --- | --- |
+| ![Dashboard - Kirim pesan](docs/screenshots/dashboard-kirim.png) | ![Dashboard - Akun WhatsApp](docs/screenshots/dashboard-akun.png) |
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-login.png" alt="Dashboard - Login" width="620">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard-mobile.png" alt="Dashboard - tampilan mobile" width="300">
+</p>
+
+---
+
 ## Daftar Isi
 
+- [Tampilan Dashboard](#tampilan-dashboard)
 - [Fitur](#fitur)
 - [Menjalankan](#menjalankan)
 - [Konfigurasi](#konfigurasi)
@@ -65,7 +88,7 @@ Repository: https://github.com/Yoganugroho387/wa-api
 - Semua event whatsmeow diteruskan ke buffer `/api/events` dan webhook (pesan, receipt, panggilan, presence, grup, privasi, blocklist, history sync, newsletter, appstate, connection, dll)
 
 **Akun dan grup**
-- Login QR, pairing code, halaman login `/login`
+- Login QR, pairing code (lewat dashboard `/dashboard` atau API)
 - Multi akun WhatsApp dengan header `X-Account` atau query `?account=`
 - Koneksi via proxy HTTP/HTTPS/SOCKS5 (env `PROXY_URL` atau `POST /api/proxy`)
 - Manajemen grup: buat, info, peserta, nama, topik, deskripsi, pengaturan, foto, invite link, join via link / invite, keluar, join request, approval mode, member add mode
@@ -78,6 +101,7 @@ Repository: https://github.com/Yoganugroho387/wa-api
 - Sticker pack, mode pasif, reset koneksi, versi WhatsApp terbaru
 
 **Operasional**
+- Web dashboard mandiri di `/dashboard` (HTML+CSS+JS di-embed ke binary, tanpa build frontend, desain hijau modern dan responsif mobile): login username & password dari env, ringkasan status, login WhatsApp QR/pairing, menu Chat (semua percakapan pribadi & grup seperti WhatsApp, info grup + anggota, kirim pesan), kirim teks/media/poll, inbox, grup, event & webhook, antrean & riwayat, multi akun, audit log
 - Webhook event real-time dengan signature HMAC SHA-256, filter event, retry otomatis, riwayat dead-letter, kirim ulang
 - Audit log akses API di tabel `audit_logs`
 - Dokumentasi interaktif Swagger UI di `/docs` (spec OpenAPI 3.0 di `/openapi.json`, aset di-embed)
@@ -119,7 +143,7 @@ docker build -t wa-api .
 docker run -d --name wa-api -p 8080:8080 -v wa-data:/app/data wa-api
 ```
 
-Data sesi WhatsApp tersimpan di volume `/app/data` (database `/app/data/wa.db`). Buka `http://localhost:8080/login` untuk login.
+Data sesi WhatsApp tersimpan di volume `/app/data` (database `/app/data/wa.db`). Buka `http://localhost:8080/dashboard` untuk login ke dashboard lalu hubungkan WhatsApp.
 
 ### CI
 
@@ -148,18 +172,36 @@ Folder `.github/workflows/` berisi:
 | `WEBHOOK_EVENTS` | kosong (semua) | Filter tipe event webhook, pisah koma (mis. `message,receipt`). Kosong atau `*` = semua event |
 | `AUDIT_LOG` | `true` | Catat akses API ke tabel `audit_logs`. Isi `off`/`false`/`0`/`no` untuk menonaktifkan |
 | `AUDIT_MAX_ROWS` | `5000` | Jumlah maksimal baris audit log (baris lama dipangkas otomatis). `0` = tanpa pemangkasan |
+| `DASHBOARD_USERNAME` | `admin` | Username login web dashboard `/dashboard` |
+| `DASHBOARD_PASSWORD` | kosong | Password login web dashboard `/dashboard`. Wajib diisi agar login dashboard aktif |
 | `PROXY_URL` | kosong | Proxy koneksi WhatsApp (`http://`, `https://`, atau `socks5://`). Kosong = tanpa proxy. Bisa diubah runtime lewat `POST /api/proxy` |
 | `PROXY_NO_WEBSOCKET` | `false` | Proxy hanya untuk koneksi non-websocket (`1`/`true`/`yes`/`on`) |
 | `PROXY_ONLY_LOGIN` | `false` | Proxy hanya dipakai saat login |
 | `PROXY_NO_MEDIA` | `false` | Media tidak melewati proxy |
 
-Contoh lengkap ada di `.env.example`.
+Contoh lengkap ada di `.env.example`. Server juga membaca file `.env` di direktori kerja bila ada (tanpa menimpa environment yang sudah diset).
 
 ---
 
 ## Cara Login
 
-Cara paling mudah: buka `http://localhost:8080/login` di browser, isi token API (jika `API_TOKEN` / `API_KEYS` diisi), lalu scan QR atau minta kode pairing. Halaman menampilkan status koneksi dan QR yang diperbarui otomatis.
+Cara paling mudah: buka `http://localhost:8080/dashboard` lalu masuk dengan username & password dari env (`DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`). Semua login WhatsApp (QR / pairing code) dilakukan dari menu **Ringkasan** di dashboard. Alamat lama `/login` tidak lagi menampilkan halaman login publik dan otomatis dialihkan ke `/dashboard`, sehingga tidak ada halaman publik yang bisa memicu QR, pairing, atau logout.
+
+### Web Dashboard (`/dashboard`)
+
+Dashboard web mandiri untuk mengelola WA API tanpa alat tambahan. Aset HTML/CSS/JS di-embed ke binary dan halaman bersifat publik; login memakai **username & password dari environment** (`DASHBOARD_USERNAME`, default `admin`; `DASHBOARD_PASSWORD`, wajib diisi). Jika berhasil, server mengirim cookie sesi HttpOnly `wa_dash_session` (berlaku 12 jam) yang dipakai untuk memanggil API sebagai admin - token API tidak pernah disimpan di browser. Halaman yang tersedia:
+
+- **Ringkasan** - status sesi, aksi connect / disconnect / reset koneksi / logout WhatsApp, dan login QR atau pairing code (QR kedaluwarsa otomatis disegarkan, tombol batalkan, pesan error jelas, nomor lokal `0812...` otomatis dinormalisasi ke `62812...`)
+- **Chat** - daftar semua chat pribadi dan grup seperti WhatsApp (pesan terakhir, waktu, belum dibaca, sematan, filter Semua/Grup/Pribadi, pencarian), buka percakapan, kirim pesan, info grup beserta anggota, mulai chat baru dari nomor
+- **Kirim pesan** - kirim teks (langsung atau lewat antrean async), media dari URL, dan poll
+- **Inbox** - cari, filter tipe, detail pesan masuk, unduh media, hapus
+- **Grup** - daftar grup, detail, dan link undangan
+- **Event & webhook** - status webhook, event terbaru (auto refresh), riwayat pengiriman, retry dead-letter
+- **Antrean & riwayat** - status antrean async, retry pesan gagal, riwayat pesan keluar
+- **Akun** - tambah / pilih / hapus akun WhatsApp, connect / disconnect / logout per akun
+- **Audit log** - filter akses API, hapus log
+
+Tampilan dashboard memakai nuansa hijau dengan sidebar putih, kartu statistik membulat (satu kartu hijau sebagai sorotan), tipografi tegas, dan layout mobile-first: sidebar menjadi drawer, kartu statistik 2 kolom, tabel berubah menjadi kartu, serta navigasi bawah.
 
 ### Login QR
 
@@ -219,8 +261,17 @@ Kode status HTTP:
 | GET | `/` | Info aplikasi, versi, dan daftar fitur |
 | GET | `/health` | Cek server hidup |
 | GET | `/docs` | Dokumentasi Swagger UI |
+| GET | `/dashboard` | Web dashboard: login username/password dari env, status, kirim pesan, inbox, grup, event/webhook, antrean, akun, audit log |
 | GET | `/openapi.json` | Spesifikasi OpenAPI 3.0 (JSON) |
-| GET | `/login` | Halaman login WhatsApp (QR live, pairing code, status, logout) |
+| GET | `/login` | Dialihkan (302) ke `/dashboard`; halaman login WhatsApp publik sudah tidak disediakan |
+
+### Login Dashboard Web
+
+| Method | Endpoint | Body | Deskripsi |
+|--------|----------|------|-----------|
+| GET | `/api/dashboard/session` | - | Cek sesi login dashboard (`authenticated`, `user`, `configured`) |
+| POST | `/api/dashboard/login` | `{"username":"admin","password":"..."}` | Login dashboard (kredensial dari env `DASHBOARD_USERNAME` / `DASHBOARD_PASSWORD`), set cookie `wa_dash_session` |
+| POST | `/api/dashboard/logout` | - | Logout dashboard, hapus sesi & cookie |
 
 ### Multi Akun
 
@@ -244,7 +295,7 @@ Database akun `default` ada di `DB_PATH`; akun lain di `accounts/<nama>/` di fol
 | POST | `/api/login/qr` | - | Mulai login QR |
 | GET | `/api/qr` | - | QR terakhir (string dan PNG base64) |
 | GET | `/api/qr.png` | - | Gambar QR format PNG |
-| POST | `/api/login/pair` | `{"phone":"6281234567890"}` | Minta kode pairing |
+| POST | `/api/login/pair` | `{"phone":"6281234567890"}` | Minta kode pairing (format lokal `0812...` otomatis dinormalisasi ke `62812...`) |
 | POST | `/api/logout` | - | Logout dan hapus perangkat tertaut |
 
 ### Pesan
@@ -375,6 +426,10 @@ Setiap pesan masuk otomatis disimpan ke tabel `inbox_messages` (metadata + proto
 | Method | Endpoint | Body / Query | Deskripsi |
 |--------|----------|---------------|-----------|
 | GET | `/api/inbox` | query `limit`, `offset`, `chat`, `type`, `q` | Daftar pesan masuk (terbaru dulu) beserta `total` |
+| GET | `/api/chats` | query `q`, `limit` | Daftar chat pribadi + grup seperti WhatsApp (pesan terakhir, waktu, unread, pinned, archived) |
+| GET | `/api/chats/messages` | query `chat=<JID>`, `limit` | Pesan dalam satu chat urut lama ke baru (gabungan masuk & keluar) |
+| GET | `/api/chats/info` | query `chat=<JID>` | Info chat; untuk grup berisi detail grup + daftar anggota |
+| POST | `/api/chats/read` | `{"chat":"62812...@s.whatsapp.net"}` | Tandai chat sudah dibaca (`unread` = 0) |
 | GET | `/api/inbox/{id}` | `id` = `seq` atau `message_id` | Detail satu pesan masuk termasuk `proto` base64 |
 | DELETE | `/api/inbox/{id}` | `id` = `seq` atau `message_id` | Hapus satu pesan masuk dari inbox |
 | POST | `/api/inbox/{id}/download` | query `type`, `to_file=true`, `path=...`, `thumbnail=true` | Unduh media pesan masuk (base64 atau simpan ke file di server) |
@@ -746,10 +801,12 @@ wa-api/
       middleware.go        CORS, auth (API_TOKEN/API_KEYS + role), rate limit, body limit, logging + audit log
       account_helpers.go  pemilihan akun dari header X-Account / query account
       ratelimit.go        rate limiter fixed-window per token/IP
-      routes.go            semua route endpoint, detail akun, halaman /login
+      routes.go            semua route endpoint, detail akun, redirect /login ke /dashboard
       routes_actions.go   handler aksi pesan, grup, antrean, riwayat, audit log
       routes_extra.go     handler fitur whatsmeow tambahan (stiker, poll, privasi, media, inbox, dll)
-      login_page.go       HTML halaman /login (QR live, pairing, status)
+      dashboard.go        handler /dashboard + aset embed (dashboard/index.html, app.css, app.js)
+      dashboard_auth.go   sesi login dashboard (cookie HttpOnly) + handler login/logout/session
+      dashboard/          sumber dashboard web (HTML, CSS, JS) di-embed ke binary
       docs.go              halaman /docs (Swagger UI) + embed aset
       openapi.go          spesifikasi OpenAPI 3.0 (/openapi.json)
       swaggerui/          aset Swagger UI 5.36.0 (swagger-ui-dist, Apache-2.0)
@@ -773,6 +830,7 @@ go vet ./...
 ## Keamanan
 
 - Isi `API_TOKEN` atau `API_KEYS` jika API diakses dari luar localhost.
+- Isi `DASHBOARD_PASSWORD` (dan `DASHBOARD_USERNAME`) untuk mengaktifkan login dashboard `/dashboard`; jangan pakai password default. Sesi dashboard disimpan di cookie HttpOnly dan hilang saat server restart.
 - `API_KEYS` mendukung role: `admin`, `sender`, `readonly` (hanya GET/HEAD/OPTIONS).
 - `RATE_LIMIT_PER_MIN` membatasi request per menit per token/IP (response 429 + header `Retry-After`).
 - `MAX_BODY_MB` membatasi ukuran body request (response 413 bila melebihi).

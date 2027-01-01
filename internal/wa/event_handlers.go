@@ -610,6 +610,9 @@ func (m *Manager) onHistorySync(v *events.HistorySync) {
 		Text:    text,
 		Payload: data,
 	})
+	if v.Data != nil {
+		go m.importHistorySync(v.Data)
+	}
 }
 
 // onUndecryptableMessage mencatat pesan yang gagal didekripsi.
@@ -872,10 +875,16 @@ func (m *Manager) onManualLoginReconnect() {
 
 // onPairSuccess mencatat perangkat berhasil tertaut.
 func (m *Manager) onPairSuccess(v *events.PairSuccess) {
+	m.mu.Lock()
+	m.pairCode = ""
+	m.qrEvent = "success"
+	m.qrMessage = "Perangkat berhasil ditautkan"
+	m.mu.Unlock()
 	// Bila alur QR aktif, consumeQR sudah mencatat event pair_success.
 	if m.hasActiveQR() {
 		return
 	}
+	m.setState("connecting", "")
 	m.recordEventFull(Event{
 		Type:   "pair_success",
 		Text:   "perangkat tertaut: " + v.ID.String(),
@@ -902,6 +911,11 @@ func (m *Manager) onPairError(v *events.PairError) {
 	if v.Error != nil {
 		errText = v.Error.Error()
 	}
+	msg := "Pairing gagal"
+	if errText != "" {
+		msg = "Pairing gagal: " + errText
+	}
+	m.setState("error", msg)
 	m.recordEventFull(Event{
 		Type:   "pair_error",
 		Text:   "pairing gagal: " + errText,

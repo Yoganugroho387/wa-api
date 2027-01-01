@@ -26,9 +26,21 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /docs/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/docs", http.StatusMovedPermanently)
 	})
+	mux.HandleFunc("GET /dashboard", s.handleDashboard)
+	mux.HandleFunc("GET /dashboard/{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/dashboard", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /dashboard/{file}", s.handleDashboardAsset)
+
+	// ---- Login dashboard web (username/password dari env) ----
+	mux.HandleFunc("POST /api/dashboard/login", s.handleDashboardLogin)
+	mux.HandleFunc("POST /api/dashboard/logout", s.handleDashboardLogout)
+	mux.HandleFunc("GET /api/dashboard/session", s.handleDashboardSession)
+
 	mux.HandleFunc("GET /openapi.json", s.handleOpenAPI)
 	mux.HandleFunc("GET /swagger-ui/{file}", s.handleSwaggerAsset)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
+	mux.HandleFunc("GET /login/{$}", s.handleLoginPage)
 
 	// ---- Sesi / Login ----
 	mux.HandleFunc("GET /api/status", s.handleStatus)
@@ -154,6 +166,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// ---- Inbox pesan masuk ----
 	mux.HandleFunc("GET /api/inbox", s.handleListInbox)
+	mux.HandleFunc("GET /api/chats", s.handleChats)
+	mux.HandleFunc("GET /api/chats/messages", s.handleChatMessages)
+	mux.HandleFunc("GET /api/chats/info", s.handleChatInfo)
+	mux.HandleFunc("POST /api/chats/read", s.handleChatRead)
 	mux.HandleFunc("GET /api/inbox/{id}", s.handleGetInbox)
 	mux.HandleFunc("DELETE /api/inbox/{id}", s.handleDeleteInbox)
 	mux.HandleFunc("POST /api/inbox/{id}/download", s.handleDownloadInboxMedia)
@@ -181,7 +197,8 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		"repo":      s.cfg.RepoURL,
 		"version":   "1.2.0",
 		"docs":      "/docs",
-		"login":     "/login",
+		"login":     "/dashboard",
+		"dashboard": "/dashboard",
 		"features": []string{
 			"send_text", "send_image", "send_media", "send_bulk", "send_reply",
 			"send_video", "send_audio", "send_document", "send_link_preview",
@@ -198,7 +215,7 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 			"blocklist", "history_sync", "appstate_fetch", "sticker_pack", "proxy",
 			"encrypted_reaction", "encrypted_comment", "decrypt_event_message",
 			"webhook_events", "webhook_events_filter", "webhook_deliveries", "webhook_retry",
-			"audit_log", "multi_account", "login_page",
+			"audit_log", "multi_account", "web_dashboard",
 			"rate_limit", "api_keys",
 		},
 	})
@@ -222,17 +239,11 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(html))
 }
 
-// handleLoginPage menyajikan halaman login WhatsApp sederhana (/login).
+// handleLoginPage mengalihkan /login ke dashboard. Halaman login WhatsApp
+// terpisah tidak lagi disediakan agar tidak ada halaman publik yang bisa
+// memicu QR/pairing/logout; semua login dilakukan dari dashboard.
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	html := strings.NewReplacer(
-		"{{APP_NAME}}", s.cfg.AppName,
-		"{{APP_AUTHOR}}", s.cfg.AppAuthor,
-		"{{WATERMARK}}", s.cfg.Watermark(),
-		"{{REPO_URL}}", s.cfg.RepoURL,
-	).Replace(loginHTML)
-	_, _ = w.Write([]byte(html))
+	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }
 
 // handleOpenAPI menyajikan spesifikasi OpenAPI 3.0 untuk Swagger UI.

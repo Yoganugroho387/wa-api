@@ -40,14 +40,50 @@ type Config struct {
 	AuditLog        bool   // AUDIT_LOG (default true; "off"/"false"/"0" = nonaktif)
 	AuditMaxRows    int    // AUDIT_MAX_ROWS (default 5000, 0 = tanpa pemangkasan)
 
+	DashboardUsername string // DASHBOARD_USERNAME (default "admin")
+	DashboardPassword string // DASHBOARD_PASSWORD (wajib diisi agar login dashboard aktif)
+
 	ProxyURL       string // PROXY_URL (opsional, http/https/socks5; kosong = tanpa proxy)
 	ProxyNoWS      bool   // PROXY_NO_WEBSOCKET (opsional, hanya proxy koneksi non-websocket)
 	ProxyOnlyLogin bool   // PROXY_ONLY_LOGIN (opsional, proxy hanya untuk login)
 	ProxyNoMedia   bool   // PROXY_NO_MEDIA (opsional, proxy tidak dipakai untuk media)
 }
 
+// loadDotEnv membaca file .env di direktori kerja (KEY=VALUE) tanpa menimpa
+// environment yang sudah ada. File yang tidak ada diabaikan.
+func loadDotEnv(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		if _, exists := os.LookupEnv(key); exists {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
+		_ = os.Setenv(key, val)
+	}
+}
+
 // Load membaca konfigurasi dari environment dengan default yang aman untuk lokal.
 func Load() Config {
+	loadDotEnv(".env")
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
@@ -71,25 +107,27 @@ func Load() Config {
 	}
 
 	return ApplyDefaults(Config{
-		Port:             port,
-		DBPath:           dbPath,
-		APIToken:         os.Getenv("API_TOKEN"),
-		AppName:          appName,
-		AppAuthor:        author,
-		RepoURL:          repo,
-		MessageWatermark: messageWatermarkFromEnv(),
-		WebhookURL:       strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
-		WebhookSecret:    strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
-		WebhookEvents:    strings.TrimSpace(os.Getenv("WEBHOOK_EVENTS")),
-		MaxBodyBytes:     maxBodyBytesFromEnv(),
-		RateLimitPerMin:  rateLimitFromEnv(),
-		APIKeys:          strings.TrimSpace(os.Getenv("API_KEYS")),
-		AuditLog:         auditLogFromEnv(),
-		AuditMaxRows:     auditMaxRowsFromEnv(),
-		ProxyURL:         strings.TrimSpace(os.Getenv("PROXY_URL")),
-		ProxyNoWS:        boolFromEnv("PROXY_NO_WEBSOCKET"),
-		ProxyOnlyLogin:   boolFromEnv("PROXY_ONLY_LOGIN"),
-		ProxyNoMedia:     boolFromEnv("PROXY_NO_MEDIA"),
+		Port:              port,
+		DBPath:            dbPath,
+		APIToken:          os.Getenv("API_TOKEN"),
+		AppName:           appName,
+		AppAuthor:         author,
+		RepoURL:           repo,
+		MessageWatermark:  messageWatermarkFromEnv(),
+		WebhookURL:        strings.TrimSpace(os.Getenv("WEBHOOK_URL")),
+		WebhookSecret:     strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
+		WebhookEvents:     strings.TrimSpace(os.Getenv("WEBHOOK_EVENTS")),
+		MaxBodyBytes:      maxBodyBytesFromEnv(),
+		RateLimitPerMin:   rateLimitFromEnv(),
+		APIKeys:           strings.TrimSpace(os.Getenv("API_KEYS")),
+		AuditLog:          auditLogFromEnv(),
+		AuditMaxRows:      auditMaxRowsFromEnv(),
+		DashboardUsername: strings.TrimSpace(os.Getenv("DASHBOARD_USERNAME")),
+		DashboardPassword: os.Getenv("DASHBOARD_PASSWORD"),
+		ProxyURL:          strings.TrimSpace(os.Getenv("PROXY_URL")),
+		ProxyNoWS:         boolFromEnv("PROXY_NO_WEBSOCKET"),
+		ProxyOnlyLogin:    boolFromEnv("PROXY_ONLY_LOGIN"),
+		ProxyNoMedia:      boolFromEnv("PROXY_NO_MEDIA"),
 	})
 }
 
@@ -207,6 +245,9 @@ func ApplyDefaults(c Config) Config {
 	}
 	if c.AuditMaxRows < 0 {
 		c.AuditMaxRows = 0
+	}
+	if strings.TrimSpace(c.DashboardUsername) == "" {
+		c.DashboardUsername = "admin"
 	}
 	return c
 }
